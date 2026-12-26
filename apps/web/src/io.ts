@@ -1,0 +1,4 @@
+/** Signal names from UBP.prg. */
+export const INPUTS: [number, string][] = [[1, 'Orientation sensor'], [2, 'Conveyor start (0 = part)'], [3, 'Start button'], [4, 'Stop button (0 = pressed)'], [5, 'Reset button'], [6, 'Conveyor middle 1'], [7, 'Next station free'], [8, 'Spring cylinder retracted'], [9, 'Spring cylinder extended'], [10, 'Spring at pickup'], [11, 'Conveyor middle 2'], [12, 'Cover cylinder retracted'], [13, 'Cover cylinder extended'], [14, 'Cover at pickup'], [15, 'Conveyor end (0 = part)'], [900, 'Gripper colour sensor (0 = black)']];
+export const OUTPUTS: [number, string][] = [[0, 'Start lamp'], [1, 'Reset lamp'], [2, 'Q1 lamp'], [3, 'Q2 lamp'], [4, 'Station free'], [5, 'Conveyor on'], [7, 'Conveyor slow'], [8, 'Spring cylinder extend'], [12, 'Cover cylinder extend'], [900, 'Hand open'], [901, 'Hand close']];
+export const bit = (words: number[], n: number): boolean => (((n >= 900 ? words[1]! : words[0]!) >> (n >= 900 ? n - 900 : n)) & 1) === 1;

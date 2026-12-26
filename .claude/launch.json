@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "simulator", "runtimeExecutable": "node", "runtimeArgs": ["apps/server/main.ts"], "port": 4380 }
+  ]
+}
