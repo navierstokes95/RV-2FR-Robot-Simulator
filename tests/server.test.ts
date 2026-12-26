@@ -72,6 +72,11 @@ test('upload keeps the old PC copy; teach writes the current position', async ()
   assert.match(await p.call('pcRead', { name: 'UBP' }), new RegExp(`j_Home=${raw.replace(/[()+.]/g, '\\$&')}`));
   const d = await p.call('compare', { name: 'UBP' });
   assert.equal(d.length, 1);
+  await p.call('pcSave', { name: 'TEST', text: '1 Mov P1\r\n2 Mov J1\r\n3 End\r\n' });
+  assert.deepEqual(await p.call('positions', { program: 'TEST' }), { saved: [], untaught: ['P1', 'J1'] });
+  await p.call('teach', { program: 'TEST', position: 'P1' }); await p.call('teach', { program: 'TEST', position: 'J1' });
+  assert.match(await p.call('pcRead', { name: 'TEST' }), /3 End\r\nP1=\(.+\)\(7,0\)\r\nJ1=\([^()]+\)\r\n$/);
+  await assert.rejects(p.call('teach', { program: 'TEST', position: 'P9' }), /not found/);
   p.ws.close();
 });
 

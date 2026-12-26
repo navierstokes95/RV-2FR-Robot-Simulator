@@ -56,6 +56,10 @@ The grey line at the top of the control panel always says what the program is wa
 
 To start again with the original programs, close the app and delete `data/programs` and `data/virtual`.
 
+You don't need to type line numbers. **Check** and **Save on PC** number the lines in the order shown.
+
+To teach a position such as `P1`: use it in the program (`Mov P1`) and select **Save on PC**. Jog the arm to the place. On **Jog**, under **Teach position**, choose the program and `P1`, then select **Save current position**. Send the program to the controller.
+
 When you send a program, the app:
 
 1. refuses if any program is running,

@@ -7,7 +7,7 @@ import { compile } from '../../packages/basic/parser.ts';
 import { VirtualController } from '../../packages/controller/controller.ts';
 import { ControllerServer } from '../../packages/controller/server.ts';
 import { D2R } from '../../packages/core/kinematics.ts';
-import { formatValue, parseProgram, type JntValue, type PosValue, type ProgramFile } from '../../packages/core/program.ts';
+import { formatValue, parseProgram, untaught, type JntValue, type PosValue, type ProgramFile } from '../../packages/core/program.ts';
 import { compare, RobotLink, type Stages, type Target } from '../../packages/link/link.ts';
 import type { JogMode } from '../../packages/link/limits.ts';
 import type { Colour } from '../../packages/station/station.ts';
@@ -181,15 +181,19 @@ const ops: Record<string, (a: Args, ws: WebSocket) => unknown> = {
   },
   download: (a) => robot().write(pc.read(a.name)),
   compare: async (a) => compare(pc.read(a.name), await robot().read(a.name)),
+  positions: (a) => { const f = pc.read(a.program); return { saved: f.positions.map((p) => p.name), untaught: untaught(f) }; },
   teach: (a) => {
-    const l = robot(), s = l.status, f = pc.read(a.program), p = f.positions.find((x) => x.name === a.position);
+    const l = robot(), s = l.status, f = pc.read(a.program), fresh = untaught(f).find((n) => n === a.position);
+    let p = f.positions.find((x) => x.name === a.position);
     if (!s || Date.now() - s.time > 1000) throw new Error('The robot position is not up to date');
-    if (!p) throw new Error('Position not found');
+    if (!p && !fresh) throw new Error('Position not found');
     backups.pc.backup(f);
-    const v: PosValue | JntValue = p.value.t === 'J' ? { t: 'J', v: s.joints.map((x) => x * D2R) } : { t: 'P', v: s.pose.map((x, i) => (i > 2 ? x * D2R : x)), fl1: s.flags[0], fl2: s.flags[1] };
-    p.value = v; p.raw = formatValue(v);
+    const joint = p ? p.value.t === 'J' : /^j/i.test(fresh!);
+    const v: PosValue | JntValue = joint ? { t: 'J', v: s.joints.map((x) => x * D2R) } : { t: 'P', v: s.pose.map((x, i) => (i > 2 ? x * D2R : x)), fl1: s.flags[0], fl2: s.flags[1] };
+    const raw = formatValue(v);
+    if (p) { p.value = v; p.raw = raw; } else f.positions.push(p = { name: fresh!, raw, value: v });
     pc.store(f);
-    return p.raw;
+    return raw;
   },
 
   // CSV log

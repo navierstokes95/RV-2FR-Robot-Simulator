@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { D2R, R2D, TOOLS, fkFlange, ikFlags, ikNear, inv, matToPose, mul, poseToMat, structureFlag, type Joints, type Pose } from '../packages/core/kinematics.ts';
-import { canonical, parseProgram, serializeProgram } from '../packages/core/program.ts';
+import { canonical, numberLines, parseProgram, serializeProgram, untaught } from '../packages/core/program.ts';
 
 const dir = new URL('../programs/backup/', import.meta.url);
 const load = (n: string) => parseProgram(n, readFileSync(new URL(`${n}.prg`, dir), 'latin1'));
@@ -52,4 +52,19 @@ test('all 14 programs load and save back unchanged', () => {
     assert.equal(serializeProgram(p, eol).trimEnd(), text.trimEnd(), file);
     assert.equal(canonical(parseProgram('X', serializeProgram(p))), canonical(p));
   }
+});
+
+test('missing, repeated or mixed-up line numbers are corrected; good programs stay unchanged', () => {
+  assert.equal(numberLines("1 'New program\nMov j_Home \n2 End\n"), "1 'New program\n2 Mov j_Home\n3 End\n");
+  assert.equal(numberLines('1 Dly 1\n1 End'), '1 Dly 1\n2 End');
+  assert.equal(numberLines('5 Dly 1\n2 End'), '1 Dly 1\n2 End');
+  assert.equal(numberLines('10 Dly 1\n20 End'), '10 Dly 1\n20 End');
+  assert.equal(numberLines('    Dly 1\nEnd\np1=(1,2,3,4,5,6)(7,0)'), '1     Dly 1\n2 End\np1=(1,2,3,4,5,6)(7,0)');
+  assert.throws(() => parseProgram('TEST', 'Mov j_Home '), /no line number/);
+  for (const n of readdirSync(dir)) { const t = readFileSync(new URL(n, dir), 'latin1'); assert.equal(numberLines(t), t, n); }
+});
+
+test('finds the positions a program uses but does not have yet', () => {
+  const f = parseProgram('TEST', "1 Mov P1 'not P9\n2 Mov p1\n3 P2 = P_Curr\n4 P2.Z = P3.Z + 10\n5 Mov J1\n6 Mov p_Belt\n7 CallP \"PROG\"\n8 JOvrd 20\n9 Def Pos pX\n10 GoTo *P7\n11 Mov P4\n12 Mov pArr(1)\nP4=(1,2,3,4,5,6)(7,0)");
+  assert.deepEqual(untaught(f), ['P1', 'P2', 'P3', 'J1', 'pX']);
 });

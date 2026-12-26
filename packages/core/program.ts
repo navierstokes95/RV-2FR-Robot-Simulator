@@ -40,10 +40,22 @@ export function parseProgram(name: string, text: string): ProgramFile {
     if (!line.trim()) continue;
     if (/^\s*\d+(\s|$)/.test(line)) { f.lines.push(line); continue; }
     const m = POSITION.exec(line), value = m && parseValue(m[2]!);
-    if (!value) throw new Error(`${name}: cannot read line "${line.slice(0, 60)}"`);
+    if (!value) throw new Error(`${name}: the line "${line.trim().slice(0, 60)}" has no line number. Program lines start with a number, for example: 2 ${line.trim().slice(0, 40)}`);
     f.positions.push({ name: m![1]!, raw: m![2]!.trim(), value });
   }
   return f;
+}
+/**
+ * Numbers the program lines 1, 2, 3 ... in the order shown, when a number is missing, repeated or out of order.
+ * Safe because MELFA-BASIC jumps go to labels, not to line numbers. Position data stays as it is.
+ */
+export function numberLines(text: string): string {
+  const all = text.split(/\r\n|\n|\r/), NUM = /^\s*(\d+)(?:\s|$)/;
+  const isCode = (l: string): boolean => { const m = POSITION.exec(l); return !!l.trim() && !(m && parseValue(m[2]!)); };
+  let last = 0;
+  if (all.filter(isCode).every((l) => { const n = Number(NUM.exec(l)?.[1] ?? 0), ok = n > last; last = n; return ok; })) return text;
+  let n = 0;
+  return all.map((l) => (isCode(l) ? `${++n} ${l.replace(/^\s*\d+(?:\s|$)/, '')}`.trimEnd() : l)).join('\n');
 }
 export const serializeProgram = (f: ProgramFile, eol = '\r\n'): string =>
   [...f.lines, ...f.positions.map((p) => `${p.name}=${p.raw}`)].map((l) => l + eol).join('');
@@ -54,6 +66,24 @@ export function canonical(f: ProgramFile): string {
     ...f.lines.map((l) => { const m = /^\s*(\d+)\s?(.*?)\s*$/.exec(l)!; return `${m[1]} ${m[2]}`.trimEnd(); }),
     ...f.positions.map((p) => `${p.name.toUpperCase()}=${formatValue(p.value)}`).sort(),
   ].join('\n');
+}
+const NOT_NAMES = new Set(['POS', 'PLT', 'PRIORITY', 'PREC', 'JNT', 'JOVRD']);
+/**
+ * Position variables (P... and J...) that the program uses but has no saved value for.
+ * Shared names such as p_Belt are left out, except in UBP, where they live. So are arrays.
+ */
+export function untaught(f: ProgramFile): string[] {
+  const have = new Set(f.positions.map((p) => p.name.toUpperCase())), found = new Map<string, string>();
+  for (const l of f.lines) {
+    const code = l.replace(/"[^"]*"/g, ' ').replace(/'.*$/, '');
+    for (const m of code.matchAll(/(?<![\w.*])([pj]\w*)(?![\w%!#$])(?!\s*\()/gi)) {
+      const n = m[1]!, k = n.toUpperCase();
+      if (NOT_NAMES.has(k) || have.has(k) || /^P_(CURR|FBC|ZERO|TOOL|BASE|NTOOL|NBASE|SAFE)$|^J_(CURR|FBC|ZERO|ECURR|SAFE)$/.test(k)) continue;
+      if (k[1] === '_' && f.name !== 'UBP') continue;
+      if (!found.has(k)) found.set(k, n);
+    }
+  }
+  return [...found.values()];
 }
 /** Program names the controller and this app accept. */
 export const validName = (n: string): boolean => /^[A-Za-z0-9_]{1,12}$/.test(n);

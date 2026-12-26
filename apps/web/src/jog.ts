@@ -56,10 +56,13 @@ export function jogScreen(): { el: HTMLElement; show: () => void } {
 
   // Teaching
   const prog = h('select', { 'aria-label': 'Program', onchange: () => void positions() }), pos = h('select', { 'aria-label': 'Position' }), taught = h('p', { class: 'mono small' });
+  let fresh: string[] = [];
   const positions = async (): Promise<void> => {
     try {
-      const text = await call<string>('pcRead', { name: prog.value });
-      pos.replaceChildren(...[...text.matchAll(/^([A-Za-z]\w*)\s*=\s*\(/gm)].map((m) => h('option', null, m[1]!)));
+      const v = pos.value, r = await call<{ saved: string[]; untaught: string[] }>('positions', { program: prog.value });
+      fresh = r.untaught;
+      pos.replaceChildren(...r.untaught.map((n) => h('option', { value: n }, `${n} (not taught)`)), ...r.saved.map((n) => h('option', { value: n }, n)));
+      if ([...r.saved, ...r.untaught].includes(v)) pos.value = v;
     } catch (e) { problem(e); }
   };
   const programs = async (): Promise<void> => {
@@ -69,8 +72,8 @@ export function jogScreen(): { el: HTMLElement; show: () => void } {
     if (prog.value) await positions();
   };
   const teach = button('Save current position', async () => {
-    if (!pos.value || !(await ask('Teach position', `Replace ${pos.value} in the PC copy of ${prog.value} with the current position (tool ${now.status?.tool ?? '?'})?`, 'Replace'))) return;
-    try { const r = await call<string>('teach', { program: prog.value, position: pos.value }); put(taught, `${pos.value}=${r}`); toast(`${pos.value} saved on the PC. Send ${prog.value} to the controller to use it.`); } catch (e) { problem(e); }
+    if (!pos.value || !(await ask('Teach position', `${fresh.includes(pos.value) ? `Save the current position as ${pos.value}` : `Replace ${pos.value} with the current position`} in the PC copy of ${prog.value} (tool ${now.status?.tool ?? '?'})?`, 'Save'))) return;
+    try { const r = await call<string>('teach', { program: prog.value, position: pos.value }); put(taught, `${pos.value}=${r}`); toast(`${pos.value} saved on the PC. Send ${prog.value} to the controller to use it.`); await positions(); } catch (e) { problem(e); }
   });
 
   const update = (): void => {

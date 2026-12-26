@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor/editor/editor.api.js';
 import 'monaco-editor/editor/contrib/find/browser/findController.js';
 import 'monaco-editor/editor/contrib/comment/browser/comment.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
+import { numberLines } from '../../../packages/core/program.ts';
 import { call, isReal, now, on } from './api.ts';
 import { ask, button, choice, flag, h, problem, put, toast } from './ui.ts';
 
@@ -40,15 +41,22 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
     monaco.editor.setModelMarkers(model, 'basic', m ? [{ severity: monaco.MarkerSeverity.Error, message: m.text, startLineNumber: at, endLineNumber: at, startColumn: 1, endColumn: 200 }] : []);
     if (m) ed.revealLineInCenter(at);
   };
+  /** Adds missing line numbers in the editor. Ctrl+Z takes them out again. */
+  const number = (): void => {
+    const t = ed.getValue(), n = numberLines(t);
+    if (n === t) return;
+    ed.pushUndoStop(); ed.executeEdits('number', [{ range: ed.getModel()!.getFullModelRange(), text: n }]); ed.pushUndoStop();
+  };
   const check = async (quiet = false): Promise<void> => {
     if (!open) return;
+    number();
     const m = await call<{ line: number; text: string } | null>('check', { name: open, text: ed.getValue() });
     marker(m);
     if (m) toast(`${m.line ? `Line ${m.line}: ` : ''}${m.text}`, 'error'); else if (!quiet) toast('No errors found by the simulator.');
   };
   const save = async (): Promise<void> => {
     if (!open) return;
-    try { const t = ed.getValue(); await call('pcSave', { name: open, text: t.replace(/\r?\n/g, '\r\n') }); saved = t; marks.delete(open); toast(`${open} saved on the PC.`); await check(true); await listPc(); } catch (e) { problem(e); }
+    try { number(); const t = ed.getValue(); await call('pcSave', { name: open, text: t.replace(/\r?\n/g, '\r\n') }); saved = t; marks.delete(open); toast(`${open} saved on the PC.`); await check(true); await listPc(); } catch (e) { problem(e); }
   };
   ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save());
   ed.onDidChangeModelContent(() => draw());
