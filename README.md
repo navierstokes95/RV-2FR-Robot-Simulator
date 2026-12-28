@@ -24,12 +24,13 @@ A simulator of the Festo MPS Assembly Robot Station with a Mitsubishi RV-2FR arm
 | Who may unlock and lock | The same people, but only in a browser on the robot PC itself |
 | How many at once | One person per robot and one robot per person, so four people |
 
-A turn ends when the operator finishes, signs out or loses the tick, when somebody locks the robot, or after 30 minutes. If the operator's window closes, it ends at once. If their PC or network stops answering, it ends after 3 seconds. **Every end stops the arm and a running program.** The next person needs a new unlock. The servo stays on, as after any STOP.
+A turn ends when the operator finishes, signs out or loses the tick, when somebody locks the robot, or after 12 hours. It never lasts longer than the operator's sign-in, which also ends after 12 hours. If the operator's window closes, it ends at once. If their PC or network stops answering, it ends after 3 seconds. **Every end stops the arm and a running program.** The next person needs a new unlock. The servo stays on, as after any STOP.
 
 **For the instructor**
 
 - Stand where you can see every unlocked arm and reach its emergency stop. Unlock fewer robots if you can't watch them all.
 - Stay at the robot PC while anyone operates. **STOP ALL** stops every robot.
+- An unlock can last a whole day. When you leave, or when a robot is not needed any more, select **Lock**. Nobody else can operate that robot before.
 - Use a Windows account on the robot PC that students don't have. Lock Windows when you leave.
 
 **Against mix-ups**
@@ -47,6 +48,7 @@ A turn ends when the operator finishes, signs out or loses the tick, when somebo
 - Connect the controllers to a **separate** network switch, and only the second network port of the robot PC to that switch. Never connect this switch to the lab network or Wi-Fi. Anybody who can reach a controller directly gets around every check of this app.
 - Give the second port the address 192.168.0.10, mask 255.255.255.0 and **no gateway**. Don't use a network bridge or Internet Connection Sharing.
 - Every CR800 leaves the factory as 192.168.0.20. Give each its own address **before** they are connected together: 192.168.0.21 for Robot 1 up to .24 for Robot 4. Back up each controller with RT ToolBox first.
+- Enter the same addresses in the app: **Real robots → Addresses**. Only the administrator sees this page. It also works during a tryout, for the next start with the real robots.
 
 **Set up once**
 
@@ -119,6 +121,7 @@ The grey line at the top of the control panel always says what the program is wa
 | **Monitor** | Position, program slots, named inputs and outputs, variables, alarms, trend, CSV log |
 | **Users**, **Student programs** | Website only, for the administrator |
 | **Robots** | Real robots only: who operates what, unlock, lock, STOP |
+| **Addresses** | Real robots only, for the administrator: the fixed address of each robot |
 | **Connection** | Real robots only: connect, limits, commissioning stages, every command sent |
 
 ## Programs and files
@@ -188,7 +191,7 @@ Do this for **each** robot, one at a time, with two people. One operates the app
 - [ ] Close RT ToolBox, so that only one program talks to the controller.
 - [ ] Enclosure closed, nobody inside, emergency stop tested.
 
-Get the robot unlocked, go to **Connection**, check the address and select **Connect to real robot**. After each stage select **Record result**.
+Get the robot unlocked, go to **Connection**, check that it shows this robot, and select **Connect to real robot**. After each stage select **Record result**.
 
 **Stage A: monitor (read only)**. Unlocks program transfer.
 

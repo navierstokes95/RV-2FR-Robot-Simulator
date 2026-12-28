@@ -1,4 +1,5 @@
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { join, relative } from 'node:path';
 import type { ProgramFile } from '../../packages/core/program.ts';
 import { Host, type Args, type Screen } from '../../packages/host/host.ts';
@@ -16,10 +17,49 @@ export const DEFAULTS: RobotSettings[] = ['#1b64be', '#0a7d33', '#8a3ffc', '#b35
 /** Some controllers may send nothing useful, such as 0. Then a person has to say which robot it is. */
 export const usable = (serial: string): boolean => serial.trim().length >= 4 && !/^[0\s-]+$/.test(serial);
 
+export interface AddressChange { id?: unknown; host?: unknown; port?: unknown; newController?: unknown }
+/** Where the administrator reads and sets the address of each robot. */
+export interface AddressBook {
+  list(): { robots: (RobotSettings & { connected: boolean })[]; /** Addresses for the next real start, not for the robots that are open now. */ later: boolean };
+  change(list: unknown): void;
+}
+
+const readRobots = (file: string): RobotSettings[] => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as RobotSettings[] : DEFAULTS.map((r) => ({ ...r })));
+const saveRobots = (file: string, list: RobotSettings[]): void => writeSafe(file, JSON.stringify(list, null, 2), 'utf8');
+function unique(list: RobotSettings[]): void { if (new Set(list.map((r) => `${r.host}:${r.port}`)).size < list.length) throw new Error('Two robots cannot have the same address'); }
+/** The settings after the change, or an error if any part of it is wrong. */
+function changed(now: RobotSettings[], list: unknown, thisPc: boolean): (RobotSettings & { replaced: boolean })[] {
+  if (!Array.isArray(list)) throw new Error('Bad list of addresses');
+  const next = now.map((r) => ({ ...r, replaced: false }));
+  for (const c of list as AddressChange[]) {
+    const r = next.find((x) => x.id === c?.id);
+    if (!r) throw new Error('Unknown robot');
+    const host = String(c.host ?? '').trim(), port = Number(c.port);
+    try { checkAddress(host, port, thisPc); } catch (e) { throw new Error(`${r.name}: ${(e as Error).message}`); }
+    r.host = host.split('.').map(Number).join('.'); r.port = port; r.replaced = c.newController === true;
+  }
+  unique(next);
+  return next;
+}
+/** The addresses of the real robots while only simulated ones are open. */
+export function laterAddresses(file: string): AddressBook {
+  return {
+    list: () => ({ robots: readRobots(file).map((r) => ({ ...r, connected: false })), later: true }),
+    change: (list) => {
+      const next = changed(readRobots(file), list, false);
+      if (next.some((r) => r.replaced)) throw new Error('A replaced controller can be entered only while the real robots are in use, because its stages are locked then');
+      saveRobots(file, next.map(({ replaced: _, ...r }) => r));
+    },
+  };
+}
+
 export function checkAddress(host: string, port: number, thisPc: boolean): void {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.split('.').some((x) => Number(x) > 255)) throw new Error('Enter the IP address of the controller, for example 192.168.0.21');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port number from 1 to 65535');
-  if (/^(127\.|0\.)/.test(host) && !thisPc) throw new Error('This address is this PC, not a robot.');
+  if (thisPc) return;
+  const ip = host.split('.').map(Number), own = Object.values(networkInterfaces()).flat().some((a) => a?.address === ip.join('.'));
+  if (ip[0] === 127 || ip[0] === 0 || own) throw new Error('This address is this PC, not a robot.');
+  if (ip[0]! >= 224 || ip[3] === 0 || ip[3] === 255) throw new Error('This cannot be the address of one controller.');
 }
 
 /** One robot with its own connection, programs, backups, limits and commissioning stages. */
@@ -139,7 +179,7 @@ export class Robot {
 }
 
 /** All robots of the lab. */
-export class Robots {
+export class Robots implements AddressBook {
   readonly all: Robot[];
   private readonly file: string;
   private readonly thisPc: boolean;
@@ -147,25 +187,23 @@ export class Robots {
   constructor(dir: string, o: { root: string; originals: string; first: string | null; thisPc: boolean; extra?: object; settings?: RobotSettings[] }) {
     mkdirSync(dir, { recursive: true });
     this.file = join(dir, 'robots.json'); this.thisPc = o.thisPc;
-    const list = o.settings ?? (existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8').replace(/^\uFEFF/, '')) as RobotSettings[] : DEFAULTS);
+    const list = o.settings ?? readRobots(this.file);
     const ids = new Set<number>();
     for (const r of list) { if (!Number.isInteger(r.id) || r.id < 1 || ids.has(r.id)) throw new Error('robots.json: every robot needs its own number'); ids.add(r.id); checkAddress(r.host, r.port, o.thisPc); }
-    this.unique(list);
+    unique(list);
     this.all = list.map((r, i) => new Robot({ ...r }, join(dir, 'robots', String(r.id)), o.root, o.originals, i === 0 ? o.first : null, o.extra ?? {}));
     if (!existsSync(this.file)) this.save();
   }
-  private unique(list: RobotSettings[]): void { if (new Set(list.map((r) => `${r.host}:${r.port}`)).size < list.length) throw new Error('Two robots cannot have the same address'); }
-  save(): void { writeSafe(this.file, JSON.stringify(this.all.map((r) => r.set), null, 2), 'utf8'); }
+  save(): void { saveRobots(this.file, this.all.map((r) => r.set)); }
   get(id: unknown): Robot { const r = this.all.find((x) => x.set.id === id); if (!r) throw new Error('Unknown robot'); return r; }
   async connect(r: Robot): Promise<void> { if (await r.connect(this.all)) this.save(); }
-  /** Changes the address. A replaced controller has to pass all stages again. */
-  edit(r: Robot, a: { host?: unknown; port?: unknown; newController?: unknown }): void {
-    if (r.host.link || r.connecting) throw new Error('Disconnect the robot first');
-    const host = String(a.host ?? '').trim(), port = Number(a.port);
-    checkAddress(host, port, this.thisPc);
-    this.unique(this.all.map((x) => (x === r ? { ...x.set, host, port } : x.set)));
-    r.set.host = host; r.set.port = port;
-    if (a.newController === true) r.newController();
+  list(): ReturnType<AddressBook['list']> { return { robots: this.all.map((r) => ({ ...r.set, connected: !!r.host.link || r.connecting })), later: false }; }
+  /** Changes addresses, all or none. A replaced controller has to pass all stages again. */
+  change(list: unknown): void {
+    const next = changed(this.all.map((r) => r.set), list, this.thisPc), todo = this.all.map((r, i) => ({ r, n: next[i]! })).filter(({ r, n }) => n.replaced || n.host !== r.set.host || n.port !== r.set.port);
+    for (const { r } of todo) if (r.host.link || r.connecting) throw new Error(`Disconnect ${r.set.name} first`);
+    for (const { r, n } of todo) { r.set.host = n.host; r.set.port = n.port; if (n.replaced) r.newController(); }
     this.save();
+    for (const { r } of todo) r.host.pushState();
   }
 }

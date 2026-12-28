@@ -9,7 +9,7 @@ import type { Args, Screen } from '../../packages/host/host.ts';
 import { Refused, SESSION_MS, type Auth, type Session } from './auth.ts';
 import { Desk, type Operator } from './operator.ts';
 import { SCRIPT_HASH, signInPage } from './pages.ts';
-import type { Robot, Robots } from './robots.ts';
+import type { AddressBook, Robot, Robots } from './robots.ts';
 
 export interface GatewayOptions {
   auth: Auth; robots: Robots;
@@ -22,6 +22,8 @@ export interface GatewayOptions {
   dist: string; models: string;
   /** Simulated controllers, for trying out the gateway. */
   standIn?: boolean;
+  /** Addresses that the administrator sets. Without it, those of `robots`. */
+  addresses?: AddressBook;
   clock?: () => number;
 }
 /** One open window. It belongs to one robot, or to none (the overview). */
@@ -36,7 +38,7 @@ const ALWAYS = new Set(['stop', 'stopAll', 'jogEnd']);
 /** What everybody may do in the window of a robot. Everything else needs an unlock. */
 const WATCHING = new Set(['jogEnd', 'trace', 'pcList', 'pcRead', 'check', 'positions', 'ctlList']);
 /** What an operator may do before it is certain which robot answers. */
-const UNKNOWN = new Set(['connect', 'disconnect', 'confirmRobot', 'editRobot', 'pcSave', 'limits', 'watch', 'log', 'ctlRead', 'compare']);
+const UNKNOWN = new Set(['connect', 'disconnect', 'confirmRobot', 'pcSave', 'limits', 'watch', 'log', 'ctlRead', 'compare']);
 const NOT_REAL = 'You are not approved to operate a robot. Ask the administrator.';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.stl': 'model/stl', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm' };
 
@@ -163,7 +165,7 @@ export class Gateway {
     if (!s.real) throw new Error(NOT_REAL);
     if (this.desk.operator(w.robot.set.id)?.id !== w.id) throw new Error(`You are watching ${w.robot.set.name}. Select Ask to operate first.`);
     if (!w.robot.known && !UNKNOWN.has(m.op) && !(m.op === 'servo' && !m.a?.on)) throw new Error(w.robot.host.link ? `First confirm on Connection that this is ${w.robot.set.name}` : 'Not connected to a controller');
-    if ((m.op === 'editRobot' || (m.op === 'download' && String(m.a?.name).toUpperCase() === 'UBP')) && !s.admin) throw new Error(m.op === 'download' ? 'Only the administrator can send UBP, because it holds the positions of this station' : 'Only the administrator can change the address');
+    if (m.op === 'download' && String(m.a?.name).toUpperCase() === 'UBP' && !s.admin) throw new Error('Only the administrator can send UBP, because it holds the positions of this station');
   }
   /** Requests that need no unlock. Each one makes its own checks. */
   private readonly free: Record<string, (a: Args, w: Win) => unknown> = {
@@ -181,15 +183,25 @@ export class Gateway {
       if (a.confirm !== true) throw new Error('Check the station first and confirm it');
       const r = this.o.robots.get(a.robot), p = [...this.wins.values()].find((x) => x.id === a.person);
       if (!p || !p.session.real || performance.now() - p.heard > SILENCE || this.o.auth.status(p.session) !== 'ok') throw new Error('This person is no longer waiting');
-      this.desk.unlock(r.set.id, p.id);
+      this.desk.unlock(r.set.id, p.id, p.session.expires);
       console.log(`${new Date().toISOString()}  ${r.set.name}: unlocked for ${p.session.email} by ${w.session.email}`);
       p.screen.send({ t: 'turn', robot: r.set.id, on: true, reason: '' });
       this.pushLobby();
     },
     lock: (a, w) => { this.instructor(w); this.desk.end(this.o.robots.get(a.robot).set.id, 'Locked by the instructor'); },
+    addresses: (_a, w) => this.book(w).list(),
+    setAddresses: (a, w) => {
+      const b = this.book(w);
+      b.change(a.list);
+      console.log(`${new Date().toISOString()}  Addresses${b.list().later ? ' for the real robots' : ''} set by ${w.session.email}: ${b.list().robots.map((r) => `${r.name} ${r.host}:${r.port}`).join(', ')}`);
+    },
     siteList: (_a, w) => this.o.auth.programs(w.session),
     siteRead: (a, w) => { if (!validName(String(a.name))) throw new Error('Bad program name'); return this.o.auth.program(w.session, String(a.name).toUpperCase()); },
   };
+  private book(w: Win): AddressBook {
+    if (!w.session.admin) throw new Error('Only the administrator can see and change the addresses');
+    return this.o.addresses ?? this.o.robots;
+  }
   private instructor(w: Win): void {
     if (!w.station) throw new Error('This works only on the robot PC, where you can see the robots');
     if (!w.session.real) throw new Error(NOT_REAL);
@@ -199,7 +211,6 @@ export class Gateway {
     connect: (a, r) => { if (a.confirm !== true) throw new Error('Connecting to the real robot needs your confirmation'); return this.o.robots.connect(r); },
     disconnect: (_a, r) => r.disconnect(),
     confirmRobot: (a, r) => { if (a.confirm !== true) throw new Error('Confirm that you checked the robot'); r.confirmKnown(); },
-    editRobot: (a, r) => { this.o.robots.edit(r, a); r.host.pushState(); },
   };
   private async request(w: Win, m: Request): Promise<void> {
     const own = Object.hasOwn(this.free, m.op) ? () => this.free[m.op]!({ robot: m.robot, ...m.a }, w) : Object.hasOwn(this.turn, m.op) ? () => this.turn[m.op]!(m.a ?? {}, w.robot!) : null;

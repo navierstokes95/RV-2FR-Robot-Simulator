@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Robots } from '../apps/server/robots.ts';
+import { Robots, laterAddresses } from '../apps/server/robots.ts';
 import { SWING, lab, until, wait, type Page } from './lab.ts';
 
 let l: Awaited<ReturnType<typeof lab>>, boss: Page;
@@ -46,16 +46,17 @@ test('sending shows every changed position first; only the administrator sends U
 test('a controller with another serial number is refused, also after its address was changed', async () => {
   const p = await l.page('boss', 1), s = l.all.get(1).set, two = l.all.get(2).set.port; await l.operate(boss, p, 1);
   assert.equal(s.serial, 'TEST-1');
-  await assert.rejects(p.call('editRobot', { host: s.host, port: 5 }), /Disconnect/); await p.call('disconnect');
-  await assert.rejects(p.call('editRobot', { host: s.host, port: two }), /same address/); await assert.rejects(p.call('editRobot', { host: 'x', port: 1 }), /IP address/);
+  const set = (id: number, host: string, port: number, newController = false) => boss.call('setAddresses', { list: [{ id, host, port, newController }] });
+  await assert.rejects(set(1, s.host, 5), /Disconnect Robot 1/); await p.call('disconnect');
+  await assert.rejects(set(1, s.host, two), /same address/); await assert.rejects(set(1, 'x', 1), /Robot 1: Enter the IP/); await assert.rejects(set(9, s.host, 1), /Unknown robot/); assert.equal(s.port !== two, true);
   const own = l.all.get(1).set.port; l.all.get(1).set.port = two; // the cables were swapped
   await assert.rejects(p.call('connect', { confirm: true }), /controller of Robot 2/); assert.equal(p.last.state.connected, false); await assert.rejects(p.call('servo', { on: true, confirm: true }), /Not connected/);
   l.all.get(1).set.port = own; l.all.get(1).set.serial = 'OLD-9';
   await assert.rejects(p.call('connect', { confirm: true }), /Another controller answers/);
-  await p.call('editRobot', { host: s.host, port: own, newController: true }); assert.deepEqual(p.last.state.stages, { A: false, B: false, C: false }); // has to be tested again
+  await set(1, s.host, own, true); assert.deepEqual(p.last.state.stages, { A: false, B: false, C: false }); // has to be tested again
   await p.call('connect', { confirm: true }); assert.equal(s.serial, 'TEST-1');
   const saved = JSON.parse(readFileSync(join(l.dir, 'robots.json'), 'utf8')); assert.equal(saved[0].serial, 'TEST-1');
-  await p.call('finish'); const a = await l.page('ann', 1); await l.operate(boss, a, 1, ''); await assert.rejects(a.call('editRobot', { host: s.host, port: own }), /Only the administrator/);
+  await p.call('finish'); const a = await l.page('ann', 1); await l.operate(boss, a, 1, ''); for (const op of ['addresses', 'setAddresses']) await assert.rejects(a.call(op, { list: [] }), /Only the administrator/);
   p.close(); a.close();
 });
 
@@ -82,5 +83,21 @@ test('Robot 1 starts with a copy of the earlier programs, and the old files stay
     assert.equal(readFileSync(join(dir, 'robots', '1', 'programs', 'MINE.prg'), 'latin1'), '1 Hlt\r\n'); assert.equal(readFileSync(join(dir, 'programs', 'MINE.prg'), 'latin1'), '1 End\r\n');
     writeFileSync(join(dir, 'robots.json'), JSON.stringify(r.all.map((x) => ({ ...x.set, host: '127.0.0.1' })))); assert.throws(make, /this PC/);
     writeFileSync(join(dir, 'robots.json'), JSON.stringify(r.all.map((x) => ({ ...x.set, host: '192.168.0.20' })))); assert.throws(make, /same address/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the administrator sets the fixed addresses, also while only simulated robots are open', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rv2fr-addr-')), file = join(dir, 'robots.json'), originals = fileURLToPath(new URL('../programs/backup', import.meta.url));
+  try {
+    const later = laterAddresses(file), hosts = () => later.list().robots.map((x) => x.host);
+    assert.deepEqual(hosts(), ['192.168.0.21', '192.168.0.22', '192.168.0.23', '192.168.0.24']); assert.equal(existsSync(file), false);
+    later.change([{ id: 1, host: ' 192.168.0.22 ', port: 10001 }, { id: 2, host: '192.168.0.021', port: 10001 }]); // swapped in one step
+    assert.deepEqual(hosts(), ['192.168.0.22', '192.168.0.21', '192.168.0.23', '192.168.0.24']);
+    const own = Object.values(networkInterfaces()).flat().find((x) => x?.family === 'IPv4' && !x.internal)?.address, before = readFileSync(file, 'utf8');
+    for (const host of ['127.0.0.1', '224.0.0.1', '192.168.0.255', '192.168.0.23', '192.168.0', '', ...(own ? [own] : [])]) assert.throws(() => later.change([{ id: 3, host: '192.168.0.30', port: 10001 }, { id: 4, host, port: 10001 }, ...(host === '192.168.0.23' ? [{ id: 3, host, port: 10001 }] : [])]), host);
+    assert.throws(() => later.change([{ id: 1, host: '192.168.0.31', port: 0 }]), /port/); assert.throws(() => later.change([{ id: 1, host: '192.168.0.31', port: 10001, newController: true }]), /replaced/); assert.throws(() => later.change('x'), /Bad list/);
+    assert.equal(readFileSync(file, 'utf8'), before); // all or nothing
+    const real = new Robots(dir, { root: dir, originals, first: null, thisPc: false }); assert.deepEqual(real.all.map((x) => x.set.host), hosts()); // the real start uses them
+    real.change([{ id: 1, host: '192.168.0.41', port: 10001 }]); assert.equal(hosts()[0], '192.168.0.41');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

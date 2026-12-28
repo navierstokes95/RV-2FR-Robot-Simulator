@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Auth } from './auth.ts';
 import { firebase } from './cloud.ts';
 import { Gateway, paths } from './gateway.ts';
-import { DEFAULTS, Robots } from './robots.ts';
+import { DEFAULTS, Robots, laterAddresses } from './robots.ts';
 import { readSettings } from './settings.ts';
 import { StandIn } from './standin.ts';
 
@@ -27,7 +27,7 @@ else {
   const standIns = STAND_IN ? DEFAULTS.map((r) => new StandIn(join(dir, 'controllers', String(r.id)), originals, `STAND-IN-${r.id}`)) : [];
   const ports = await Promise.all(standIns.map((s) => s.start()));
   const robots = new Robots(dir, { root: ROOT, originals, first: STAND_IN ? null : DATA, thisPc: STAND_IN, extra: { standIn: STAND_IN }, ...(STAND_IN ? { settings: DEFAULTS.map((r, i) => ({ ...r, host: '127.0.0.1', port: ports[i]! })) } : {}) });
-  const gateway = new Gateway({ auth: new Auth(firebase(settings), settings.projectId), robots, address, site, dist, models, standIn: STAND_IN, ...(tls ? { tls } : {}) });
+  const gateway = new Gateway({ auth: new Auth(firebase(settings), settings.projectId), robots, address, site, dist, models, standIn: STAND_IN, ...(STAND_IN ? { addresses: laterAddresses(join(DATA, 'robots.json')) } : {}), ...(tls ? { tls } : {}) });
 
   // An unexpected error must not leave an arm moving without anybody who can stop it.
   const trouble = (e: unknown): void => { console.error(e); void gateway.stopEverything('An error in the gateway program'); };

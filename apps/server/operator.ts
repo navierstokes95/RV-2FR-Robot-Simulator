@@ -1,5 +1,5 @@
 /** A turn at a robot lasts this long at most. */
-export const TURN_MS = 30 * 60_000;
+export const TURN_MS = 12 * 3600_000;
 
 /** One open window of a person. */
 export interface Person { id: number; email: string }
@@ -34,13 +34,13 @@ export class Desk {
     }
     mine.waiting.push({ id: p.id, email: p.email });
   }
-  /** Somebody at the station gives the robot to a waiting person. */
-  unlock(robot: number, id: number): void {
+  /** Somebody at the station gives the robot to a waiting person, at most until `last`. */
+  unlock(robot: number, id: number, last = Infinity): void {
     const t = this.turn(robot), p = t.waiting.find((x) => x.id === id);
     if (t.operator) throw new Error(`${t.operator.email} still operates this robot. Lock it first.`);
     if (!p) throw new Error('This person is no longer waiting');
     t.waiting = t.waiting.filter((x) => x !== p);
-    t.operator = { ...p, until: this.clock() + TURN_MS };
+    t.operator = { ...p, until: Math.min(this.clock() + TURN_MS, last) };
   }
   /** Ends the turn at one robot. */
   end(robot: number, reason: string): void {
@@ -54,5 +54,5 @@ export class Desk {
     for (const [r, t] of this.turns) { t.waiting = t.waiting.filter((x) => x.id !== id); if (t.operator?.id === id) this.end(r, reason); }
   }
   /** Ends turns that lasted too long. */
-  tick(): void { for (const [r, t] of this.turns) if (t.operator && t.operator.until <= this.clock()) this.end(r, 'The 30 minutes are over'); }
+  tick(): void { for (const [r, t] of this.turns) if (t.operator && t.operator.until <= this.clock()) this.end(r, 'The time is over'); }
 }

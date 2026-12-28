@@ -2,7 +2,7 @@ import { ROBOT, mayOperate, now, on, reconnect, start, whoAmI } from './api.ts';
 import { connectionScreen } from './connection.ts';
 import { jogScreen, stopJog } from './jog.ts';
 import { monitorScreen } from './monitor.ts';
-import { overviewScreen, peopleScreen } from './overview.ts';
+import { addressScreen, overviewScreen, peopleScreen } from './overview.ts';
 import { programsScreen } from './programs.ts';
 import { startShell } from './shell.ts';
 import { stationScreen } from './station.ts';
@@ -27,7 +27,7 @@ const common = {
 };
 if (ROBOT === null) startShell({
   ...common, title: 'RV-2FR robots',
-  screens: { robots: { title: 'Robots', make: overviewScreen }, users: { title: 'Users', admin: true, make: peopleScreen } },
+  screens: { robots: { title: 'Robots', make: overviewScreen }, addresses: { title: 'Addresses', admin: true, make: addressScreen }, users: { title: 'Users', admin: true, make: peopleScreen } },
   banners: [standIn, ending], stop: { text: 'STOP ALL', run: stopAll },
 });
 else {

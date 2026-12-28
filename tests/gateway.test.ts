@@ -41,7 +41,7 @@ test('four people operate four robots at once, and each command reaches only its
 test('nobody operates without an unlock, and only at the robot PC can somebody unlock', async () => {
   const ann = await l.page('ann', 1), ben = await l.page('ben', 1), cem = await l.page('cem', 1), far = await l.page('boss', null, 'lab');
   assert.equal(boss.last.me.station, true); assert.equal(far.last.me.station, false);
-  const ops = ['connect', 'disconnect', 'servo', 'resetAlarm', 'resetProgram', 'run', 'override', 'cap', 'output', 'hand', 'tool', 'jog', 'step', 'limits', 'watch', 'pcSave', 'ctlRead', 'compare', 'upload', 'sendCheck', 'download', 'teach', 'log', 'stage', 'confirmRobot', 'editRobot', 'simSpeed', 'load', 'estop'];
+  const ops = ['connect', 'disconnect', 'servo', 'resetAlarm', 'resetProgram', 'run', 'override', 'cap', 'output', 'hand', 'tool', 'jog', 'step', 'limits', 'watch', 'pcSave', 'ctlRead', 'compare', 'upload', 'sendCheck', 'download', 'teach', 'log', 'stage', 'confirmRobot', 'simSpeed', 'load', 'estop'];
   for (const op of ops) { await assert.rejects(ann.call(op, { name: 'UBP', confirm: true }), /Ask to operate first/, op); await assert.rejects(ben.call(op, { name: 'UBP', confirm: true }), /not approved to operate/, op); }
   await assert.rejects(ann.call('constructor'), /Ask to operate|Unknown/); await assert.rejects(boss.call('servo', { on: true }), /another robot/);
   await assert.rejects(ben.call('ask'), /not approved/);
@@ -80,7 +80,7 @@ test('a lost operator, a removed tick and the time limit each stop the arm and l
   const t = performance.now(); await over(/lost/, null, 5000); assert.ok(performance.now() - t < 4500); frozen.close();
   const cut = await start('ann'); cut.ws.terminate(); await over(/lost/, null);
   const removed = await start('cem'); l.fake.people.set('cem@test.example', { admin: false, approved: true, real: false }); await l.gateway.recheck(); await over(/No longer approved/, removed); assert.equal(removed.last.me.real, false); removed.close();
-  const long = await start('dia'); l.time.add += 30 * 60_000; await over(/30 minutes/, long); long.close(); l.time.add = 0;
+  const long = await start('dia'); l.time.add += 3600_000; await wait(700); assert.equal(boss.last.lobby.robots[0].operator?.email, 'dia@test.example'); await l.signIn('boss', l.cookies.get('boss')); l.time.add += 11 * 3600_000; await over(/time is over|sign-in has ended/, long); long.close(); l.time.add = 0;
 
   // A jog ends at once when the window goes away.
   const j = await l.page('eva', 1); await l.operate(boss, j, 1); await j.call('resetProgram'); const stop = l.jog(j, 1); await wait(500); assert.equal(await l.moving(1), true);

@@ -6,6 +6,8 @@ export const thisRobot = (): LobbyRobot | undefined => now.lobby?.robots.find((r
 /** Minutes until a time on the gateway's clock. */
 export const minutesTo = (t: number): number => Math.max(0, Math.ceil((t - now.serverTime()) / 60_000));
 
+export const timeLeft = (t: number): string => { const m = minutesTo(t); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
 /** Says who operates this robot, and lets a person ask for it or give it back. */
 export function turnBar(): HTMLElement {
   const text = h('span', { role: 'status' });
@@ -18,13 +20,13 @@ export function turnBar(): HTMLElement {
   const draw = (): void => {
     const r = thisRobot(), me = now.me;
     if (!r || !me) return;
-    const mine = mayOperate(), place = r.waiting.findIndex((p) => p.id === me.window), left = r.operator ? minutesTo(r.operator.until) : 0;
+    const mine = mayOperate(), place = r.waiting.findIndex((p) => p.id === me.window), left = r.operator ? timeLeft(r.operator.until) : '', soon = !!r.operator && minutesTo(r.operator.until) <= 5;
     askBtn.hidden = !me.real || mine || place >= 0; cancel.hidden = place < 0; finish.hidden = !mine;
     put(askBtn, r.operator || r.waiting.length ? 'Join the waiting list' : 'Ask to operate');
     flag(el, 'mine', mine);
-    put(text, mine ? `You operate ${r.name}. ${left} min left.${left <= 5 ? ' Bring the arm to a safe place, a running program is stopped at the end.' : ''}`
+    put(text, mine ? `You operate ${r.name}. ${left} left.${soon ? ' Bring the arm to a safe place, a running program is stopped at the end.' : ''}`
       : place >= 0 ? `You are number ${place + 1} on the waiting list. ${r.operator ? `${r.operator.email} operates ${r.name} now.` : 'The instructor unlocks the robot at the robot PC.'}`
-      : `${r.operator ? `${r.operator.email} operates ${r.name} (${left} min left).` : `Nobody operates ${r.name}.`} ${me.real ? 'You are watching.' : 'You can watch and press STOP. The administrator decides who may operate.'}`);
+      : `${r.operator ? `${r.operator.email} operates ${r.name} (${left} left).` : `Nobody operates ${r.name}.`} ${me.real ? 'You are watching.' : 'You can watch and press STOP. The administrator decides who may operate.'}`);
     document.title = `${mine ? '● ' : ''}${r.name} - RV-2FR`;
   };
   on('lobby', draw); on('me', draw); setInterval(draw, 5000);
