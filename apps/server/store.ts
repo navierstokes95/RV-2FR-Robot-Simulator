@@ -4,7 +4,7 @@ import { parseProgram, serializeProgram, validName, type ProgramFile } from '../
 
 const stamp = (): string => { const d = new Date(), p = (n: number, w = 2): string => String(n).padStart(w, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`; };
 /** Writes to a new file first, so a crash cannot leave half a file. */
-export function writeSafe(path: string, text: string): void { writeFileSync(path + '.tmp', text, 'latin1'); renameSync(path + '.tmp', path); }
+export function writeSafe(path: string, text: string, encoding: 'latin1' | 'utf8' = 'latin1'): void { writeFileSync(path + '.tmp', text, encoding); renameSync(path + '.tmp', path); }
 
 /** A folder of .prg files. */
 export class Folder {

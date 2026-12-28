@@ -21,14 +21,14 @@ const noRobotAccess: Plugin = {
   generateBundle(_o, bundle) {
     for (const x of Object.values(bundle)) {
       if (x.type !== 'chunk') continue;
-      const bad = [...Object.keys(x.modules).filter((m) => /link\/tcp\.ts|src\/connection\.ts|apps\/server\//.test(m.replaceAll('\\', '/'))), ...x.imports.filter((i) => i.startsWith('node:')), ...(x.code.includes('Connect to real robot') ? ['real-robot form'] : [])];
+      const bad = [...Object.keys(x.modules).filter((m) => /link\/tcp\.ts|src\/(connection|turn|overview)\.ts|apps\/server\//.test(m.replaceAll('\\', '/'))), ...x.imports.filter((i) => i.startsWith('node:')), ...(x.code.includes('Connect to real robot') ? ['real-robot form'] : [])];
       if (bad.length) this.error(`The website must not contain: ${bad.join(', ')}`);
     }
   },
 };
 
 const settings = loadEnv('production', fileURLToPath(new URL('../..', import.meta.url)));
-const missing = ['API_KEY', 'AUTH_DOMAIN', 'PROJECT_ID', 'APP_ID'].map((k) => `VITE_FIREBASE_${k}`).filter((k) => !settings[k]);
+const missing = [...['API_KEY', 'AUTH_DOMAIN', 'PROJECT_ID', 'APP_ID'].map((k) => `VITE_FIREBASE_${k}`), 'VITE_ROBOT_ADDRESS'].filter((k) => !settings[k]);
 if (missing.length) throw new Error(`Copy .env.example to .env and fill in: ${missing.join(', ')}`);
 
 export default defineConfig({

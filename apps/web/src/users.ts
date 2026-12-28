@@ -1,4 +1,3 @@
-import { SITE } from './place.ts';
 import type { ScreenEl } from './shell.ts';
 import { ask, button, h, problem, put, toast } from './ui.ts';
 
@@ -25,12 +24,12 @@ export function usersScreen(src: UserSource): ScreenEl {
         const real = h('input', { type: 'checkbox', checked: !!u.real, 'aria-label': `Real robot: ${u.email}`, onchange: async () => {
           const v = real.checked;
           try {
-            if (v && !(await (SITE ? ask('Show the Real robot button?', `${u.email} then sees the Real robot button here. To allow the real robot itself, also set the tick in the local app on the robot PC.`, 'Show') : ask('Allow the real robot?', `${u.email} can then connect to the real robot and move the arm.`, 'Allow', true)))) { real.checked = false; return; }
-            await src.setReal(u.email, v); toast(SITE ? `${u.email} ${v ? 'now sees' : 'no longer sees'} the Real robot button.` : `${u.email} ${v ? 'can now' : 'can no longer'} use the real robot.`);
+            if (v && !(await ask('Allow the real robots?', `${u.email} can then ask to operate a real robot and move its arm after the instructor has unlocked it. On the robot PC itself, ${u.email} can also unlock robots for others.`, 'Allow', true))) { real.checked = false; return; }
+            await src.setReal(u.email, v); toast(`${u.email} ${v ? 'can now' : 'can no longer'} operate the real robots.`);
           } catch (e) { real.checked = !v; problem(e); }
         } });
         return h('tr', null, h('td', { class: 'address' }, u.email), h('td', null, new Date(u.added).toLocaleDateString()), h('td', null, h('label', { class: 'check' }, real, 'Real robot')), h('td', { class: 'acts' }, button('Remove', async () => {
-          if (!(await ask(`Remove ${u.email}?`, SITE ? 'Open windows of this person are signed out. Their saved programs are kept.' : 'Open windows of this person are signed out. A running program continues.', 'Remove', true))) return;
+          if (!(await ask(`Remove ${u.email}?`, 'Open windows of this person are signed out, also at the real robots. Their saved programs are kept.', 'Remove', true))) return;
           try { await src.remove(u.email); toast(`${u.email} is removed.`); } catch (e) { problem(e); }
           await load();
         })));
@@ -52,7 +51,7 @@ export function usersScreen(src: UserSource): ScreenEl {
     emails.focus();
   };
   const el = h('div', { class: 'screen grid' }, h('section', { class: 'card' }, count,
-    h('p', null, SITE ? 'These people can sign in to this website. The Real robot tick only shows them the button. The local app on the robot PC has its own list and decides who can use the robot.' : 'These people can sign in with Google. Only people with the Real robot tick can connect to the real robot.'),
+    h('p', null, 'These people can sign in to this website and watch the real robots in the lab. The Real robot tick allows operating them.'),
     h('form', { onsubmit: add }, h('label', { class: 'field' }, 'Emails, one per line or separated by commas', emails), h('div', { class: 'row' }, addBtn)),
     none, h('table', { class: 'users' }, h('thead', null, h('tr', null, h('th', null, 'Email'), h('th', null, 'Approved on'), h('th'), h('th'))), rows), adminText));
   return { el, show: () => void load() };

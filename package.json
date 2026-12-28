@@ -9,7 +9,8 @@
   "scripts": {
     "start": "npm run build && node apps/server/main.ts",
     "server": "node apps/server/main.ts",
-    "dev": "vite apps/web",
+    "stand-in": "npm run build && node apps/server/main.ts --stand-in",
+    "certificate": "node scripts/certificate.ts",
     "build": "vite build apps/web",
     "test": "node --test \"tests/*.test.ts\"",
     "build:site": "vite build apps/site",

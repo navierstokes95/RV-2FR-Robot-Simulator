@@ -20,6 +20,13 @@ export async function signIn(): Promise<void> {
 }
 export const leave = (): Promise<void> => signOut(auth);
 
+/** This sign-in, for the robot PC. It checks the permission there and reads the saved programs. */
+export async function handOver(): Promise<{ token: string; refresh: string }> {
+  const u = auth.currentUser;
+  if (!u) throw new Error('Not signed in');
+  return { token: await u.getIdToken(true), refresh: u.refreshToken };
+}
+
 /** Reports what this person may do, now and after every change by the administrator. */
 export async function watchAccess(email: string, changed: (a: Access) => void, failed: (e: Error) => void): Promise<void> {
   const admin = (await getDocFromServer(doc(db, 'admins', email))).exists();

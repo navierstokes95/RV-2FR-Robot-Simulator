@@ -44,7 +44,7 @@ export function stationScreen(): { el: HTMLElement; show: () => void } {
     h('div', { class: 'field' }, 'Next station', next.el), h('div', { class: 'field' }, 'Simulation speed', speed.el));
   const result = h('p', { class: 'result' }), events = h('ol', { class: 'events' });
   const log = card('Results', result, events);
-  const realNote = card('Station', h('p', null, 'The app shows the arm of the real robot here. Workpieces and the control panel belong to the virtual station, so use the real panel.'));
+  const realNote = card('Station', h('p', null, 'Here you see the arm of this robot. The parts at the station are not shown. Use the panel at the station itself.'));
 
   const say = (s: StationMsg): string => {
     const st = now.status, m = st?.slots[0];

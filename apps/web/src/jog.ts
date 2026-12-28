@@ -3,7 +3,7 @@ import { call, now, on } from './api.ts';
 import { bit } from './io.ts';
 import { SITE, WORDS } from './place.ts';
 import { operateCard } from './operate.ts';
-import { act, ask, button, card, choice, h, problem, put, toast } from './ui.ts';
+import { act, ask, button, card, choice, h, needsTurn, problem, put, toast } from './ui.ts';
 import { view3d } from './view3d.ts';
 
 const TOOL_NAMES = ['0 Flange', '1 Center', '2 Outer', '3 Spring/Piston', '4 Rear'];
@@ -104,9 +104,9 @@ export function jogScreen(): { el: HTMLElement; show: () => void } {
   put(minZ, `${now.state?.limits.minZ ?? '–'} mm`);
   update();
   const el = h('div', { class: 'screen split' }, slot, h('div', { class: 'side' },
-    card('Jog', h('div', { class: 'row' }, modes.el, steps.el), why, h('table', { class: 'jogtable' }, h('tbody', null, cells.map((c) => c.row))), h('p', { class: 'small' }, 'Lowest tool height: ', minZ, SITE ? '.' : '. Change it under Connection.')),
+    needsTurn(card('Jog', h('div', { class: 'row' }, modes.el, steps.el), why, h('table', { class: 'jogtable' }, h('tbody', null, cells.map((c) => c.row))), h('p', { class: 'small' }, 'Lowest tool height: ', minZ, SITE ? '.' : '. Change it under Connection.'))),
     operateCard(false),
-    card('Tool and gripper', h('div', { class: 'row' }, tool), h('div', { class: 'row' }, button('Open hand', () => act('hand', { open: true }, 'Open the hand? A held part will fall.')), button('Close hand', () => act('hand', { open: false }, 'Close the hand?')), hand)),
-    card('Teach position', h('div', { class: 'row' }, prog, pos), h('div', { class: 'row' }, teach), taught)));
+    needsTurn(card('Tool and gripper', h('div', { class: 'row' }, tool), h('div', { class: 'row' }, button('Open hand', () => act('hand', { open: true }, 'Open the hand? A held part will fall.')), button('Close hand', () => act('hand', { open: false }, 'Close the hand?')), hand))),
+    needsTurn(card('Teach position', h('div', { class: 'row' }, prog, pos), h('div', { class: 'row' }, teach), taught))));
   return { el, show: () => { slot.append(view3d().el); void programs(); } };
 }

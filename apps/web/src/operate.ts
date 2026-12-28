@@ -1,5 +1,5 @@
 import { call, now, on } from './api.ts';
-import { act, button, card, h, put, toast } from './ui.ts';
+import { act, button, card, h, needsTurn, put, toast } from './ui.ts';
 
 /** Servo, program start and speed. Used on the Station and Jog screens. */
 export function operateCard(withProgram: boolean): HTMLElement {
@@ -28,9 +28,9 @@ export function operateCard(withProgram: boolean): HTMLElement {
   };
   on('status', update); on('state', () => { speed.max = String(now.state?.speedCap ?? 100); update(); }); on('online', update);
   update();
-  return card('Operation', alarm,
+  return needsTurn(card('Operation', alarm,
     h('div', { class: 'row' }, servo, button('Reset alarm', () => act('resetAlarm')), !withProgram && reset),
     withProgram && [h('div', { class: 'row' }, name, h('label', { class: 'check' }, cycle, 'One cycle')), h('div', { class: 'row' }, start, reset), line],
-    h('label', { class: 'range' }, 'Speed', speed, speedText));
+    h('label', { class: 'range' }, 'Speed', speed, speedText)));
 }
 export { toast };

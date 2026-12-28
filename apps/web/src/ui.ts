@@ -1,4 +1,5 @@
-import { call, isReal } from './api.ts';
+import { ROBOT, call, isReal, mayOperate, on, robotName } from './api.ts';
+import { SITE } from './place.ts';
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
@@ -39,12 +40,19 @@ export function ask(title: string, text: string | Node, yes: string, danger = fa
 export async function act(op: string, a: object = {}, confirmText?: string): Promise<boolean> {
   try {
     if (confirmText && isReal()) {
-      if (!(await ask('Real robot', confirmText, 'Yes, do it', true))) return false;
+      if (!(await ask(ROBOT ? robotName() : 'Real robot', confirmText, 'Yes, do it', true))) return false;
       a = { ...a, confirm: true };
     }
     await call(op, a);
     return true;
   } catch (e) { problem(e); return false; }
+}
+/** Switches off the controls in `el` while this window does not operate the robot. The gateway checks it again. */
+export function needsTurn<T extends HTMLElement>(el: T): T {
+  if (SITE) return el;
+  const f = (): void => { const no = !mayOperate(); if (el.inert !== no) el.inert = no; flag(el, 'locked', no); };
+  on('lobby', f); on('me', f); f();
+  return el;
 }
 export const button = (text: string, fn: () => unknown, cls = ''): HTMLButtonElement => h('button', { type: 'button', class: cls, onclick: fn }, text);
 /** Buttons of which one is chosen. */

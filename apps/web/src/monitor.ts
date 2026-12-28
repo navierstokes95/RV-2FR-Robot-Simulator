@@ -2,7 +2,7 @@ import { call, isReal, now, on } from './api.ts';
 import { Trend } from './chart.ts';
 import { INPUTS, OUTPUTS, bit } from './io.ts';
 import { SITE } from './place.ts';
-import { act, button, card, choice, flag, h, problem, put } from './ui.ts';
+import { act, button, card, choice, flag, h, needsTurn, problem, put } from './ui.ts';
 
 export function monitorScreen(): { el: HTMLElement; show: () => void } {
   const vals = (names: string[], unit: (i: number) => string): { rows: HTMLElement[]; set: (v: number[] | undefined) => void } => {
@@ -47,16 +47,16 @@ export function monitorScreen(): { el: HTMLElement; show: () => void } {
     ins.set(); outs.set();
     vars.replaceChildren(...s.watch.map((w) => h('tr', null, h('td', { class: 'mono' }, w.name), h('td', { class: 'mono' }, w.value))));
   });
-  const state = (): void => { const l = now.state?.logging; put(logBtn, l ? 'Stop CSV log' : 'Start CSV log'); put(logText, SITE ? (l ? 'Recording' : 'Downloaded when you stop the log') : l ? `Writing ${l.path}` : 'Saved in data/logs'); if (document.activeElement !== names) names.value = now.state?.watch.map((w) => w.name).join(', ') ?? ''; };
+  const state = (): void => { const l = now.state?.logging; put(logBtn, l ? 'Stop CSV log' : 'Start CSV log'); put(logText, SITE ? (l ? 'Recording' : 'Downloaded when you stop the log') : l ? `Writing ${l.path}` : 'Saved on the robot PC'); if (document.activeElement !== names) names.value = now.state?.watch.map((w) => w.name).join(', ') ?? ''; };
   on('state', state); state();
   alarms.append(h('li', { class: 'none' }, 'No alarms since this page was opened.'));
   const setVars = (): void => { call('watch', { list: names.value.split(/[\s,]+/).filter(Boolean) }).catch(problem); };
   const el = h('div', { class: 'screen grid' },
-    h('section', { class: 'card wide' }, h('div', { class: 'head' }, h('h2', null, 'Trend, last 60 seconds'), pick.el, h('span', { class: 'grow' }), logText, logBtn), trend.el),
+    h('section', { class: 'card wide' }, h('div', { class: 'head' }, h('h2', null, 'Trend, last 60 seconds'), pick.el, h('span', { class: 'grow' }), logText, needsTurn(h('span', null, logBtn))), trend.el),
     card('Position', h('div', { class: 'pair' }, h('table', { class: 'values' }, h('tbody', null, j.rows)), h('table', { class: 'values' }, h('tbody', null, p.rows))), facts),
     card('Program slots', h('table', { class: 'slots' }, h('thead', null, h('tr', null, ...['Slot', 'Program', 'State', 'Current line'].map((t) => h('th', null, t)))), slots)),
-    card('Inputs', ins.el), card('Outputs', outs.el),
-    card('Variables', h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); names.blur(); setVars(); } }, names, h('button', { type: 'submit' }, 'Watch')), h('table', { class: 'values' }, vars)),
+    card('Inputs', ins.el), needsTurn(card('Outputs', outs.el)),
+    needsTurn(card('Variables', h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); names.blur(); setVars(); } }, names, h('button', { type: 'submit' }, 'Watch')), h('table', { class: 'values' }, vars))),
     card('Alarms', alarms));
   return { el, show: () => {} };
 }
