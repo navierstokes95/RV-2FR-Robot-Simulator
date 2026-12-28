@@ -19,8 +19,10 @@ export interface ProgramStore {
 }
 export interface CsvLog { path: string; write(line: string): void; close(): void }
 export interface HostParts {
-  vc: VirtualController; pc: ProgramStore;
-  virtual: { client: () => RClient; host: string; port: number };
+  pc: ProgramStore;
+  /** The virtual robot and the way to reach it. Missing for a real robot. */
+  vc?: VirtualController;
+  virtual?: { client: () => RClient; host: string; port: number };
   /** Keeps the controller's version of a program before it is replaced. */
   backup: (f: ProgramFile, target: Target) => string;
   openLog: () => CsvLog;
@@ -36,7 +38,7 @@ export type Op = (a: Args, screen: Screen) => unknown;
 
 /**
  * Runs the virtual controller in real time and answers what the screens ask for.
- * The local server and the website both use it.
+ * The gateway runs one for each real robot, the website one with a virtual robot.
  */
 export class Host {
   readonly ops: Record<string, Op>;
@@ -65,6 +67,7 @@ export class Host {
   /** Starts the simulation and the live data. */
   start(): void {
     const vc = this.p.vc;
+    if (!vc) return;
     let last = performance.now(), carry = 0;
     setInterval(() => {
       const now = performance.now();
@@ -86,7 +89,7 @@ export class Host {
   state(): object {
     const l = this.link;
     return {
-      t: 'state', target: l?.target ?? null, connected: !!l?.client.connected, connecting: this.connecting, message: this.message, info: l?.info ?? {}, virtualPort: this.p.virtual.port, stages: this.p.stages,
+      t: 'state', target: l?.target ?? null, connected: !!l?.client.connected, connecting: this.connecting, message: this.message, info: l?.info ?? {}, virtualPort: this.p.virtual?.port ?? 0, stages: this.p.stages,
       speedCap: l?.speedCap ?? 100, limits: this.limits, watch: this.watch, simSpeed: this.simSpeed, logging: this.csv ? { path: this.csv.path, rows: this.csv.rows } : null, ...this.p.extra(),
     };
   }
@@ -97,8 +100,8 @@ export class Host {
     this.live.delete(s); this.trace.delete(s);
     this.endJog(s, reason);
     // Buttons on the virtual panel spring back when their screen closes.
-    const b = this.p.vc.station.buttons;
-    if (!this.live.size) b.start = b.reset = b.stop = false;
+    const b = this.p.vc?.station.buttons;
+    if (b && !this.live.size) b.start = b.reset = b.stop = false;
   }
   leave(s: Screen, reason: string): void { this.all.delete(s); this.quiet(s, reason); }
   endJog(s: Screen, reason: string): void { if (this.jogOwner === s) { this.jogOwner = null; void this.link?.jogEnd(reason); } }
@@ -114,7 +117,7 @@ export class Host {
   }
 
   // --- Connection to the chosen controller ---
-  connectVirtual(): Promise<void> { const v = this.p.virtual; return this.connect('virtual', v.client(), v.host, v.port); }
+  connectVirtual(): Promise<void> { const v = this.p.virtual; if (!v) throw new Error('There is no virtual controller here'); return this.connect('virtual', v.client(), v.host, v.port); }
   async connect(target: Target, client: RClient, host: string, port: number): Promise<void> {
     if (this.connecting) throw new Error('A connection attempt is already running');
     this.connecting = true; this.message = ''; this.pushState();
@@ -136,7 +139,7 @@ export class Host {
   }
   private async drop(): Promise<void> { const l = this.link; if (l) { await l.disconnect(); this.link = null; } }
   private robot(): RobotLink { if (!this.link) throw new Error('Not connected to a controller'); return this.link; }
-  private virtual(): VirtualController { if (this.link?.target === 'real') throw new Error('Only possible with the virtual controller'); return this.p.vc; }
+  private virtual(): VirtualController { if (!this.p.vc || this.link?.target === 'real') throw new Error('Only possible with the virtual controller'); return this.p.vc; }
 
   private logRow(l: RobotLink): void {
     const s = l.status;

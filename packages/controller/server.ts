@@ -8,8 +8,8 @@ export class ControllerServer {
   private readonly server: Server;
   private readonly sockets = new Set<Socket>();
 
-  constructor(c: VirtualController) {
-    this.commands = new Commands(c);
+  constructor(c: VirtualController, serial?: string) {
+    this.commands = new Commands(c, serial);
     this.server = createServer((s) => this.accept(s));
   }
   listen(port: number, host = '127.0.0.1'): Promise<number> {

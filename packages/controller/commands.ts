@@ -21,7 +21,8 @@ export class Commands {
   /** Session that holds the operation right (CNTLON). */
   private right: Session | null = null;
   private messages = new Map<number, string>();
-  constructor(c: VirtualController) { this.c = c; }
+  private readonly serial: string;
+  constructor(c: VirtualController, serial = '0') { this.c = c; this.serial = serial; }
 
   open(): Session { return { open: false, edit: null }; }
   /** The client is gone, with or without CLOSE. */
@@ -45,7 +46,7 @@ export class Commands {
 
   private command(s: Session, slot: number, cmd: string): string {
     const c = this.c;
-    if (cmd.startsWith('OPEN=')) { s.open = true; return '3F;3F;7,0;3,5,A,1E,32,46,64;PRG;PRM;RV-2FR-D;CR800-D;SIMULATOR;24-01-01;Ver.SIM;ENG;RV-2FR SIMULATOR;1;0;8;'; }
+    if (cmd.startsWith('OPEN=')) { s.open = true; return `3F;3F;7,0;3,5,A,1E,32,46,64;PRG;PRM;RV-2FR-D;CR800-D;SIMULATOR;24-01-01;Ver.SIM;ENG;RV-2FR SIMULATOR;1;${this.serial};8;`; }
     if (cmd === 'CLOSE') { s.open = false; s.edit = null; if (this.right === s) this.right = null; return ''; }
     if (!s.open) throw new Refused(ERR.state, 'Send OPEN first');
     if (slot < 1 || slot > TASKS + 1) throw new Refused(ERR.value, 'Bad slot');

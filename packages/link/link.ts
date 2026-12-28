@@ -142,21 +142,31 @@ export class RobotLink extends Emitter {
   }
 
   // --- Operation ---
+  /** Counts STOP, so that a command from before it is not sent after it. */
+  private stops = 0;
+  /** After STOP a jog starts again only when the button was released in between. */
+  private letGo = false;
+  private lastJog = -Infinity;
+  /** Sends a command that can move something, unless STOP came since `from`. */
+  private go(cmd: string, from: number): Promise<string> { return this.client.request(cmd, 1, PRIO.user, () => this.stops === from); }
   /** Always allowed, in every stage, and sent before anything else. */
   async stop(): Promise<void> {
+    this.stops++; this.letGo = true;
     if (this.hold) this.hold.stop ??= 'Stop';
     await this.client.request('STOP', 1, PRIO.stop);
   }
   async servo(on: boolean, confirm = false): Promise<void> {
     if (on) { this.unlocked('B', 'Servo on'); this.confirmed(confirm, 'Servo on'); }
-    await this.withRight(() => this.client.request(on ? 'SRVON' : 'SRVOFF'));
+    const from = this.stops;
+    await this.withRight(() => (on ? this.go('SRVON', from) : this.client.request('SRVOFF')));
   }
   async resetAlarm(): Promise<void> { this.unlocked('B', 'Alarm reset'); await this.withRight(() => this.client.request('RSTALRM')); }
   async resetProgram(): Promise<void> { this.unlocked('C', 'Program reset'); await this.withRight(() => this.client.request('SLOTINIT')); }
   async run(name: string, cycle: boolean, confirm = false): Promise<void> {
     this.unlocked('C', 'Program start'); this.confirmed(confirm, 'Program start');
     if (name && !validName(name)) throw new LinkError('Bad program name');
-    await this.withRight(async () => { await this.capSpeed(); await this.client.request(`RUN${name.toUpperCase()};${cycle ? 1 : 0}`); });
+    const from = this.stops;
+    await this.withRight(async () => { await this.capSpeed(); await this.go(`RUN${name.toUpperCase()};${cycle ? 1 : 0}`, from); });
   }
   async setOverride(p: number): Promise<void> {
     this.unlocked('B', 'Changing the speed');
@@ -179,13 +189,14 @@ export class RobotLink extends Emitter {
   async output(n: number, on: boolean, confirm = false): Promise<void> {
     this.unlocked('C', 'Setting outputs'); this.confirmed(confirm, 'Setting an output');
     if (!Number.isInteger(n) || n < 0 || n > 915) throw new LinkError('Bad output number');
+    const from = this.stops;
     // The command writes 16 outputs, so the other 15 are read first and kept.
     await this.withRight(async () => {
       const v = parseInt(await this.client.request(`OUT${n}`), 16);
-      await this.client.request(`OUT=${n};${((need(v, 'output state') & ~1) | (on ? 1 : 0)).toString(16).padStart(4, '0')}`);
+      await this.go(`OUT=${n};${((need(v, 'output state') & ~1) | (on ? 1 : 0)).toString(16).padStart(4, '0')}`, from);
     });
   }
-  async hand(open: boolean, confirm = false): Promise<void> { this.unlocked('B', 'The gripper'); this.confirmed(confirm, 'Moving the gripper'); await this.withRight(() => this.client.request(`HND${open ? 'ON' : 'OFF'}1`)); }
+  async hand(open: boolean, confirm = false): Promise<void> { this.unlocked('B', 'The gripper'); this.confirmed(confirm, 'Moving the gripper'); const from = this.stops; await this.withRight(() => this.go(`HND${open ? 'ON' : 'OFF'}1`, from)); }
   async setTool(n: number): Promise<void> { this.unlocked('B', 'Tool selection'); await this.withRight(() => this.client.request(`TOOLSET${n}`)); }
 
   // --- Jog: moves only while jogStart keeps being called ---
@@ -195,12 +206,15 @@ export class RobotLink extends Emitter {
   async jogStart(mode: JogMode, dir: number[]): Promise<void> {
     this.unlocked('B', 'Jogging');
     if (!['joint', 'xyz', 'tool'].includes(mode) || dir.length !== 6 || dir.some((d) => d !== 0 && d !== 1 && d !== -1) || dir.every((d) => d === 0)) throw new LinkError('Bad jog command');
-    const h = this.hold;
+    const h = this.hold, now = performance.now(), held = now - this.lastJog < HOLD_TIMEOUT;
+    this.lastJog = now;
     if (h) {
       if (h.stop) return;
       if (h.mode === mode && h.dir.every((d, i) => d === dir[i])) h.seen = performance.now(); else h.stop = 'Direction changed';
       return;
     }
+    if (this.letGo && held) throw new Locked('Release the button first');
+    this.letGo = false;
     this.jogReady();
     const n = { mode, dir: [...dir], seen: performance.now(), stop: null as string | null, ended: Promise.resolve() };
     this.hold = n;
@@ -263,7 +277,8 @@ export class RobotLink extends Emitter {
     const why = jogBlocked(this.status!.joints.map((v) => v * D2R) as Joints, this.status!.tool, mode, dir, this.limits, 1);
     if (why) throw new Locked(why);
     const mask = (d: number): string => dir.reduce((m, v, i) => m | (v === d ? 1 << i : 0), 0).toString(16).padStart(2, '0');
-    await this.withRight(async () => { await this.capSpeed(); await this.client.request(`JOG${{ joint: '00', xyz: '01', tool: '02' }[mode]};00;${mask(-1)};${mask(1)};${size === 'high' ? '01' : '02'}`); });
+    const from = this.stops;
+    await this.withRight(async () => { await this.capSpeed(); await this.go(`JOG${{ joint: '00', xyz: '01', tool: '02' }[mode]};00;${mask(-1)};${mask(1)};${size === 'high' ? '01' : '02'}`, from); });
   }
 
   // --- Programs ---
@@ -355,6 +370,6 @@ export class RobotLink extends Emitter {
 /** Lines that differ between the PC program (`line`) and the controller's (`controller`). */
 export function compare(pc: ProgramFile, ctl: ProgramFile): { line: string; controller: string }[] {
   const key = (l: string): string => /^\d+ ?|^[^=]+/.exec(l)![0].trim();
-  const a = new Map(canonical(pc).split('\n').map((l) => [key(l), l])), b = new Map(canonical(ctl).split('\n').map((l) => [key(l), l]));
+  const lines = (f: ProgramFile): Map<string, string> => new Map(canonical(f).split('\n').filter(Boolean).map((l) => [key(l), l])), a = lines(pc), b = lines(ctl);
   return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).map((k) => ({ line: a.get(k) ?? '', controller: b.get(k) ?? '' }));
 }

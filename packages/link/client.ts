@@ -14,7 +14,7 @@ export type Dial = (host: string, port: number, timeout: number) => Promise<(dat
 type Timer = ReturnType<typeof setTimeout>;
 
 export const PRIO = { stop: 3, jog: 2, user: 1, poll: 0 } as const;
-interface Job { cmd: string; slot: number; prio: number; done: (r: string) => void; fail: (e: Error) => void; sent: number }
+interface Job { cmd: string; slot: number; prio: number; done: (r: string) => void; fail: (e: Error) => void; sent: number; /** Asked right before sending. */ valid?: () => boolean }
 /** A reply without a CR counts as complete after this silence [ms]. */
 const SILENCE = 20;
 
@@ -57,13 +57,14 @@ export class RClient extends Emitter {
   }
   private clearTimers(): void { if (this.silence) clearTimeout(this.silence); if (this.limit) clearTimeout(this.limit); this.silence = this.limit = null; }
 
-  request(cmd: string, slot = 1, prio: number = PRIO.user): Promise<string> {
+  /** `valid` is asked right before the command is sent. If it says no, the command is not sent. */
+  request(cmd: string, slot = 1, prio: number = PRIO.user, valid?: () => boolean): Promise<string> {
     return new Promise((done, fail) => {
       if (!this.sock) { fail(new LinkError('Not connected')); return; }
       // eslint-disable-next-line no-control-regex
       if (/[^\x0b\x20-\xff]/.test(cmd)) { fail(new LinkError('The command contains a character that cannot be sent')); return; }
       if (`1;${slot};${cmd}`.length > 255) { fail(new LinkError(`Command is too long for the controller (${cmd.length} characters)`)); return; }
-      const job: Job = { cmd, slot, prio, done, fail, sent: 0 };
+      const job: Job = { cmd, slot, prio, done, fail, sent: 0, valid };
       const i = this.queue.findIndex((q) => q.prio < prio);
       if (i < 0) this.queue.push(job); else this.queue.splice(i, 0, job);
       this.next();
@@ -74,6 +75,7 @@ export class RClient extends Emitter {
     if (this.active || !this.sock) return;
     const j = this.queue.shift();
     if (!j) return;
+    if (j.valid && !j.valid()) { j.fail(new LinkError('STOP was pressed before this command was sent')); this.next(); return; }
     this.active = j; this.buf = ''; j.sent = performance.now();
     this.limit = setTimeout(() => this.drop(new LinkError(`The controller did not answer "${j.cmd.slice(0, 20)}"`)), this.timeout);
     this.sock.write(`1;${j.slot};${j.cmd}\r`);
