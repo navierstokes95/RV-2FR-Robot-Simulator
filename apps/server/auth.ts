@@ -9,7 +9,8 @@ const GOOGLE = { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', toke
 export type Provider = typeof GOOGLE;
 
 interface Config { clientId: string; clientSecret: string; admin: string }
-export interface User { email: string; added: string }
+/** `real`: may use the real robot. */
+export interface User { email: string; added: string; real?: boolean }
 /** `id` is the hash of the cookie. The cookie itself is never stored. */
 export interface Session { id: string; email: string; expires: number; ended?: boolean }
 interface Login { verifier: string; nonce: string; redirect: string; expires: number }
@@ -63,6 +64,12 @@ export class Auth {
   // --- Approved emails ---
   isAdmin(email: string): boolean { return !!this.config && email === this.config.admin; }
   private allowed(email: string): boolean { return !!this.config && (this.isAdmin(email) || this.users.some((u) => u.email === email)); }
+  mayUseReal(email: string): boolean { return this.isAdmin(email) || (this.allowed(email) && this.users.some((u) => u.email === email && u.real === true)); }
+  setReal(text: unknown, on: boolean): void {
+    const email = clean(text);
+    if (!this.users.some((u) => u.email === email)) throw new Error('This email is not in the list');
+    this.saveUsers(this.users.map((u) => (u.email === email ? { ...u, real: on } : u)));
+  }
   list(): { admin: string; users: User[] } { return { admin: this.config?.admin ?? '', users: this.users }; }
   add(text: unknown): void {
     const email = clean(text);

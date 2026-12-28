@@ -1,5 +1,4 @@
-import { EventEmitter } from 'node:events';
-import { Socket, connect } from 'node:net';
+import { Emitter } from '../core/emitter.ts';
 
 /** The controller answered QeR. */
 export class ControllerError extends Error {
@@ -8,45 +7,39 @@ export class ControllerError extends Error {
 }
 export class LinkError extends Error {}
 
+/** An open connection. Text goes out and comes in as latin1. */
+export interface Transport { write(text: string): void; close(): void }
+/** Opens a connection. The returned function starts it: from then on data and a loss are reported. */
+export type Dial = (host: string, port: number, timeout: number) => Promise<(data: (text: string) => void, lost: (e: Error) => void) => Transport>;
+type Timer = ReturnType<typeof setTimeout>;
+
 export const PRIO = { stop: 3, jog: 2, user: 1, poll: 0 } as const;
 interface Job { cmd: string; slot: number; prio: number; done: (r: string) => void; fail: (e: Error) => void; sent: number }
 /** A reply without a CR counts as complete after this silence [ms]. */
 const SILENCE = 20;
 
 /**
- * One TCP connection that speaks the R-protocol. Requests go one at a time;
+ * One connection that speaks the R-protocol. Requests go one at a time;
  * a higher priority goes first. Events: 'close' (Error | null), 'traffic' ({cmd, reply, ms}).
  */
-export class RClient extends EventEmitter {
-  private sock: Socket | null = null;
+export class RClient extends Emitter {
+  private sock: Transport | null = null;
   private queue: Job[] = [];
   private active: Job | null = null;
   private buf = '';
-  private silence: NodeJS.Timeout | null = null;
-  private limit: NodeJS.Timeout | null = null;
+  private silence: Timer | null = null;
+  private limit: Timer | null = null;
   timeout: number;
-  constructor(timeout = 5000) { super(); this.timeout = timeout; }
+  private readonly dial: Dial;
+  constructor(dial: Dial, timeout = 5000) { super(); this.dial = dial; this.timeout = timeout; }
 
   get connected(): boolean { return this.sock !== null; }
 
-  open(host: string, port: number): Promise<void> {
-    if (this.sock) return Promise.reject(new LinkError('Already connected'));
-    return new Promise((ok, fail) => {
-      const s = connect({ host, port });
-      const t = setTimeout(() => s.destroy(new LinkError(`No answer from ${host}:${port}`)), this.timeout);
-      const early = (e: Error): void => { clearTimeout(t); s.destroy(); fail(e instanceof LinkError ? e : new LinkError(`Cannot connect to ${host}:${port} (${(e as NodeJS.ErrnoException).code ?? e.message})`)); };
-      s.once('error', early);
-      s.once('connect', () => {
-        clearTimeout(t);
-        s.off('error', early);
-        s.setNoDelay(true); s.setKeepAlive(true, 1000);
-        this.sock = s; this.buf = '';
-        s.on('data', (d) => this.receive(d.toString('latin1')));
-        s.on('error', (e) => this.drop(new LinkError(`Connection lost (${(e as NodeJS.ErrnoException).code ?? e.message})`)));
-        s.on('close', () => this.drop(new LinkError('Connection lost')));
-        ok();
-      });
-    });
+  async open(host: string, port: number): Promise<void> {
+    if (this.sock) throw new LinkError('Already connected');
+    const attach = await this.dial(host, port, this.timeout);
+    this.buf = '';
+    this.sock = attach((d) => this.receive(d), (e) => this.drop(e));
   }
 
   close(): void { this.drop(null); }
@@ -56,7 +49,7 @@ export class RClient extends EventEmitter {
     if (!s) return;
     this.sock = null;
     this.clearTimers();
-    s.removeAllListeners(); s.on('error', () => {}); s.destroy();
+    s.close();
     const jobs = [...(this.active ? [this.active] : []), ...this.queue];
     this.active = null; this.queue = [];
     for (const j of jobs) j.fail(e ?? new LinkError('Disconnected'));
@@ -83,7 +76,7 @@ export class RClient extends EventEmitter {
     if (!j) return;
     this.active = j; this.buf = ''; j.sent = performance.now();
     this.limit = setTimeout(() => this.drop(new LinkError(`The controller did not answer "${j.cmd.slice(0, 20)}"`)), this.timeout);
-    this.sock.write(`1;${j.slot};${j.cmd}\r`, 'latin1');
+    this.sock.write(`1;${j.slot};${j.cmd}\r`);
   }
 
   private receive(s: string): void {

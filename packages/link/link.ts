@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import { Emitter } from '../core/emitter.ts';
 import { D2R, type Joints } from '../core/kinematics.ts';
 import { canonical, parseValue, validName, type ProgramFile } from '../core/program.ts';
 import { ControllerError, LinkError, PRIO, RClient } from './client.ts';
@@ -37,7 +37,7 @@ const need = (v: number, what: string): number => { if (!Number.isFinite(v)) thr
  * The same code serves the virtual controller and the real one.
  * Events: 'status' (Status), 'jog' (reason why it stopped), 'close' (Error | null), 'traffic'.
  */
-export class RobotLink extends EventEmitter {
+export class RobotLink extends Emitter {
   readonly client: RClient;
   readonly target: Target;
   readonly stages: Stages;
@@ -54,7 +54,7 @@ export class RobotLink extends EventEmitter {
   private hold: { mode: JogMode; dir: number[]; seen: number; stop: string | null; ended: Promise<void> } | null = null;
   private readonly backup: BackupStore;
 
-  constructor(target: Target, stages: Stages, backup: BackupStore, client = new RClient()) {
+  constructor(target: Target, stages: Stages, backup: BackupStore, client: RClient) {
     super();
     this.target = target; this.stages = stages; this.backup = backup; this.client = client;
     this.speedCap = target === 'real' ? REAL_SPEED_CAP : 100;

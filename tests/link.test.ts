@@ -10,6 +10,8 @@ import { canonical, parseProgram, type ProgramFile } from '../packages/core/prog
 import { RClient } from '../packages/link/client.ts';
 import { jogBlocked } from '../packages/link/limits.ts';
 import { RobotLink, type Stages, type Target } from '../packages/link/link.ts';
+import { memory } from '../packages/link/memory.ts';
+import { tcp } from '../packages/link/tcp.ts';
 
 const dir = new URL('../programs/backup/', import.meta.url);
 const files = (): ProgramFile[] => readdirSync(dir).map((f) => parseProgram(f.replace(/\.prg$/i, ''), readFileSync(new URL(f, dir), 'latin1')));
@@ -22,7 +24,7 @@ async function setup(t: TestContext, target: Target = 'virtual', stages: Stages 
   let last = performance.now();
   const timer = setInterval(() => { const n = performance.now(); for (; last < n; last += 5) c.tick(0.005); }, 5);
   const saved: ProgramFile[] = [];
-  const link = new RobotLink(target, stages, async (f) => { saved.push(f); return `backup/${f.name}`; });
+  const link = new RobotLink(target, stages, async (f) => { saved.push(f); return `backup/${f.name}`; }, new RClient(tcp));
   await link.connect('127.0.0.1', port);
   await link.poll();
   link.startPolling(60);
@@ -101,7 +103,7 @@ test('jog stops when the screen goes silent', async (t) => {
   const { c, link } = await setup(t);
   await link.servo(true); await wait(200);
   await link.jogStart('joint', [1, 0, 0, 0, 0, 0]);
-  const [why] = await once(link, 'jog');
+  const why = await new Promise<string>((r) => link.once('jog', r));
   assert.equal(why, 'No signal from the screen');
   await wait(150);
   const q = c.motion.q[0]; await wait(150);
@@ -131,7 +133,7 @@ test('jog keeps clear of the table and the joint limits', async (t) => {
     link.limits.minZ = c.interp.currentPos().v[2]! - 100;
     await wait(400);
     const h = hold(link, 'xyz', [0, 0, -1, 0, 0, 0]);
-    const [why] = await once(link, 'jog');
+    const why = await new Promise<string>((r) => link.once('jog', r));
     clearInterval(h);
     assert.match(why, /minimum height/);
     await wait(300);
@@ -202,7 +204,7 @@ test('replies without a terminator, split in pieces, or missing are handled', as
   }));
   srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
   const port = (srv.address() as { port: number }).port;
-  const c = new RClient(300);
+  const c = new RClient(tcp, 300);
   await c.open('127.0.0.1', port);
   assert.equal(await c.request('OVRD'), '100');
   await assert.rejects(c.request('ERROR'), /1234/);
@@ -212,4 +214,21 @@ test('replies without a terminator, split in pieces, or missing are handled', as
   await assert.rejects(c.request('SILENT'), /did not answer/);
   assert.equal(c.connected, false);
   srv.close();
+});
+
+test('the connection inside the browser gives the same answers as Ethernet', async (t) => {
+  const { c, server, link, port } = await setup(t);
+  link.client.close(); await wait(20);
+  const a = new RClient(tcp), b = new RClient(memory(server.commands));
+  await a.open('127.0.0.1', port); await b.open('', 0);
+  const both = async (cmd: string) => { const [x, y] = await Promise.all([a, b].map((r) => r.request(cmd).catch((e: Error) => e.message))); assert.equal(x, y, cmd); };
+  for (const cmd of ['OVRD', 'OPEN=TEST', 'JPOSF', 'PPOSF', 'STATE', 'ERROR', 'TOOLRD', 'IOSIGNAL0;0', 'FCHECKMAIN', 'LOAD=UBP', 'LISTCNT0;2147483647', 'LISTITOP', 'LISTPTOP', 'LISTP+1', 'NEW', 'SRVON', 'NOTHING']) await both(cmd);
+  // The operation right is freed when a connection ends without CLOSE.
+  await b.request('CNTLON'); await assert.rejects(a.request('CNTLON'), /9102/);
+  b.close(); await a.request('CNTLON'); await a.request('CNTLOFF');
+  const m = new RobotLink('virtual', { A: false, B: false, C: false }, async () => '', new RClient(memory(server.commands)));
+  await m.connect('', 0);
+  for (const f of files()) assert.equal((await m.write(f)).ok, true);
+  await m.servo(true); assert.equal(c.servo, true);
+  a.close(); m.client.close();
 });

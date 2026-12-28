@@ -19,8 +19,8 @@ for (const port of [PORT, PORT + 1, PORT + 2]) {
   const dir = join(data, String(port)), put = (name: string, v: object) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(v));
   mkdirSync(dir);
   if (port !== PORT + 2) put('auth', { clientId: '1-test.apps.googleusercontent.com', clientSecret: 'test-secret', admin: 'admin@test.example' });
-  put('users', ['user', 'late', 'leaver'].map((n) => ({ email: `${n}@test.example`, added: new Date().toISOString() })));
-  put('sessions', ['admin', 'user', 'late', 'leaver', 'stranger'].map((n) => ({ id: createHash('sha256').update(n).digest('hex'), email: `${n}@test.example`, expires: n === 'late' ? LATE_ENDS : Date.now() + 3600_000 })));
+  put('users', ['user', 'late', 'leaver', 'operator'].map((n) => ({ email: `${n}@test.example`, added: new Date().toISOString() })));
+  put('sessions', ['admin', 'user', 'late', 'leaver', 'stranger', 'operator'].map((n) => ({ id: createHash('sha256').update(n).digest('hex'), email: `${n}@test.example`, expires: n === 'late' ? LATE_ENDS : Date.now() + 3600_000 })));
 }
 const cookie = (who: string, port = PORT) => (who ? { cookie: `rv2fr_${port}=${who}` } : {});
 const procs = [start('1'), start('0', PORT + 1, VPORT + 1), start('0', PORT + 2, VPORT + 2)];
@@ -44,6 +44,7 @@ async function ask(path: string, o: { host?: string; port?: number; who?: string
   return { code: r.statusCode as number, text, headers: r.headers as Record<string, string | string[] | undefined> };
 }
 const get = async (path: string, host?: string) => (await ask(path, { host, who: 'admin' })).code;
+const jogging = (p: { call: (op: string, a: object) => Promise<Msg> }, d: number) => setInterval(() => void p.call('jog', { mode: 'joint', dir: [d, 0, 0, 0, 0, 0] }).catch(() => {}), 50);
 const refusedSocket = async (who: string, port = PORT) => { const [e] = await once(new WebSocket(`ws://localhost:${port}/ws`, { origin: `http://localhost:${port}`, headers: cookie(who, port) }), 'error'); return String(e); };
 
 test('other web sites and host names are refused', async () => {
@@ -196,4 +197,31 @@ test('after the sign-in has ended an open window can stop the robot and nothing 
   await late.call('stop');
   assert.match(await refusedSocket('late', PORT + 1), /401/);
   late.ws.close(); a.ws.close();
+});
+
+test('only people with the Real robot tick can use the real robot; others can watch and stop', async () => {
+  const a = await page(), o = await page(PORT, 'operator'), real = { target: 'real', host: '127.0.0.1', port: VPORT, confirm: true };
+  assert.equal(a.last.me.real, true); assert.equal(o.last.me.real, false); // nobody has the tick at first
+  await assert.rejects(o.call('connect', real), /not approved for the real robot/);
+  await assert.rejects(o.call('stage', { stage: 'A', passed: false }), /not approved/);
+  await assert.rejects(o.call('userReal', { email: 'operator@test.example', on: true }), /Only the administrator/);
+  await a.call('limits', { minZ: 0 });
+  await a.call('connect', real);
+  assert.equal(a.last.state.limits.minZ, 40); // a lower limit for the virtual robot is not taken over
+  for (const op of Object.keys({ connect: 0, disconnect: 0, servo: 0, resetAlarm: 0, resetProgram: 0, run: 0, override: 0, cap: 0, output: 0, hand: 0, tool: 0, jog: 0, step: 0, limits: 0, watch: 0, ctlRead: 0, upload: 0, download: 0, compare: 0, teach: 0, log: 0, stage: 0 })) await assert.rejects(o.call(op, { target: 'virtual', name: 'UBP' }), /not approved for the real robot/, op);
+  await o.call('stop'); await o.call('pcList');
+
+  for (const stage of ['A', 'B']) await a.call('stage', { stage, passed: true, confirm: true });
+  await a.call('userReal', { email: 'operator@test.example', on: true });
+  assert.equal(o.last.me.real, true);
+  await o.call('servo', { on: true, confirm: true }); await wait(300);
+  const from = a.last.status.joints[0], t = jogging(o, -1);
+  await wait(900); assert.ok(a.last.status.joints[0] < from - 0.5, 'did not move');
+  await a.call('userReal', { email: 'operator@test.example', on: false });
+  await wait(400); const at = a.last.status.joints[0]; await wait(300); clearInterval(t);
+  assert.equal(a.last.status.joints[0], at); assert.equal(o.last.me.real, false);
+  await assert.rejects(o.call('servo', { on: false }), /not approved/);
+  await a.call('stage', { stage: 'A', passed: false }); await a.call('connect', { target: 'virtual' });
+  await o.call('servo', { on: true }); // the virtual robot is for everyone
+  a.ws.close(); o.ws.close();
 });
