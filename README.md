@@ -20,9 +20,36 @@ Then, every time:
 npm start
 ```
 
-Open http://localhost:4380. The app answers only on this PC. Close it with Ctrl+C.
+Open http://localhost:4380 and sign in with Google. The first time, do [Set up sign-in](#set-up-sign-in) before this. The app answers only on this PC. Close it with Ctrl+C.
 
 The app always starts with the virtual controller.
+
+## Set up sign-in
+
+Only approved Google accounts can use the app. Until this is set up, nobody can get in. You need to do it once per PC.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project.
+2. Open **Google Auth Platform** and set up the consent screen. Choose **External** as the audience, then **publish** the app. While its status is "Testing", only test users listed at Google can sign in.
+3. Under **Clients**, create a client of type **Desktop app**. Copy its client ID and client secret.
+4. Copy `auth.example.json` to `data/auth.json`:
+
+   ```powershell
+   New-Item -ItemType Directory -Force data; Copy-Item auth.example.json data/auth.json
+   ```
+
+5. Fill in `clientId`, `clientSecret` and `admin`. `admin` is the email of the administrator.
+6. Reload the page in the browser and sign in.
+
+Keep `data/auth.json` private. Git ignores the `data` folder.
+
+**Daily use**
+
+- The administrator approves and removes emails on the **Users** screen. A removed person is signed out at once.
+- Signing in needs an internet connection. It then lasts 12 hours, also offline and after a restart of the app. Sign in before you connect the PC to the robot's network.
+- One hour before the end a message offers **Sign in again**. After the end, only STOP works in a window that is still open. A running program continues.
+- On a shared PC, select **Sign out** when you finish. A running program continues.
+
+**What this does not protect:** a person with full access to the files of this PC can change the app or its list. Other programs on this PC can reach the virtual controller, and any device on the robot's network can reach the real one. Use separate Windows accounts if this matters.
 
 ## First cycle
 
@@ -42,6 +69,7 @@ The grey line at the top of the control panel always says what the program is wa
 | **Programs** | Copy programs between PC and controller, compare, edit text and positions, check for errors |
 | **Monitor** | Position, program slots, named inputs and outputs, variables, alarms, trend, CSV log |
 | **Connection** | Choose the controller, set limits, record commissioning stages, see every command sent |
+| **Users** | Approve and remove emails. Only for the administrator |
 
 ## Programs and files
 
@@ -53,6 +81,8 @@ The grey line at the top of the control panel always says what the program is wa
 | `data/virtual` | Programs in the virtual controller |
 | `data/backups` | Dated copies, made before anything is replaced |
 | `data/logs` | CSV logs |
+| `data/auth.json` | Settings for the sign-in with Google. Keep it private |
+| `data/users.json`, `data/sessions.json` | Approved emails and current sign-ins |
 
 To start again with the original programs, close the app and delete `data/programs` and `data/virtual`.
 
@@ -148,7 +178,7 @@ npm run typecheck
 | `packages/station` | Conveyor, magazines, sensors, workpieces |
 | `packages/controller` | Virtual controller and its Ethernet server |
 | `packages/link` | Ethernet client, stage locks and safety limits |
-| `apps/server`, `apps/web` | Local server and interface |
+| `apps/server`, `apps/web` | Local server and interface. Sign-in is in `apps/server/auth.ts` |
 
 `RV2FR_PORT` changes the web port and `RV2FR_VIRTUAL_PORT` the port of the virtual controller (10001).
 

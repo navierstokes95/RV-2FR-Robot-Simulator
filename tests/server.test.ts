@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,24 +13,42 @@ import { WebSocket } from 'ws';
 const PORT = 4397, VPORT = 10097, data = mkdtempSync(join(tmpdir(), 'rv2fr-'));
 const start = (real: string, port = PORT, vport = VPORT) => spawn(process.execPath, [fileURLToPath(new URL('../apps/server/main.ts', import.meta.url))], { env: { ...process.env, RV2FR_PORT: String(port), RV2FR_VIRTUAL_PORT: String(vport), RV2FR_DATA: join(data, String(port)), RV2FR_TEST_REAL: real }, stdio: 'pipe' });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const procs = [start('1'), start('0', PORT + 1, VPORT + 1)];
-before(async () => { for (const p of procs) { for await (const d of p.stdout!) if (String(d).includes('Virtual controller')) break; } await wait(300); }, { timeout: 15000 });
+// People who are already signed in when the servers start. The third server has no settings for sign-in.
+const LATE_ENDS = Date.now() + 12_000;
+for (const port of [PORT, PORT + 1, PORT + 2]) {
+  const dir = join(data, String(port)), put = (name: string, v: object) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(v));
+  mkdirSync(dir);
+  if (port !== PORT + 2) put('auth', { clientId: '1-test.apps.googleusercontent.com', clientSecret: 'test-secret', admin: 'admin@test.example' });
+  put('users', ['user', 'late', 'leaver'].map((n) => ({ email: `${n}@test.example`, added: new Date().toISOString() })));
+  put('sessions', ['admin', 'user', 'late', 'leaver', 'stranger'].map((n) => ({ id: createHash('sha256').update(n).digest('hex'), email: `${n}@test.example`, expires: n === 'late' ? LATE_ENDS : Date.now() + 3600_000 })));
+}
+const cookie = (who: string, port = PORT) => (who ? { cookie: `rv2fr_${port}=${who}` } : {});
+const procs = [start('1'), start('0', PORT + 1, VPORT + 1), start('0', PORT + 2, VPORT + 2)];
+let late: Awaited<ReturnType<typeof page>>;
+before(async () => { for (const p of procs) { for await (const d of p.stdout!) if (String(d).includes('Virtual controller')) break; } await wait(300); late = await page(PORT + 1, 'late'); }, { timeout: 15000 });
 after(async () => { for (const p of procs) if (p.exitCode === null) { const e = once(p, 'exit'); p.kill(); await e; } rmSync(data, { recursive: true, force: true }); });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Msg = any;
-async function page(port = PORT) {
-  const ws = new WebSocket(`ws://localhost:${port}/ws`, { origin: `http://localhost:${port}` });
+async function page(port = PORT, who = 'admin') {
+  const ws = new WebSocket(`ws://localhost:${port}/ws`, { origin: `http://localhost:${port}`, headers: cookie(who, port) });
   const last: Record<string, Msg> = {}, wait4 = new Map<number, (m: Msg) => void>(); let id = 0;
   ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.t === 'reply') wait4.get(m.id)?.(m); else last[m.t] = m; });
   await once(ws, 'open'); while (!last.state) await wait(5);
   return { ws, last, call: (op: string, a: object = {}) => new Promise<Msg>((ok, no) => { const n = ++id; wait4.set(n, (m) => (m.ok ? ok(m.r) : no(new Error(m.e)))); ws.send(JSON.stringify({ id: n, op, a })); }) };
 }
-const get = (path: string, host = `localhost:${PORT}`) => new Promise<number>((ok) => request({ host: '127.0.0.1', port: PORT, path, headers: { host } }, (r) => { r.resume(); ok(r.statusCode!); }).end());
+async function ask(path: string, o: { host?: string; port?: number; who?: string; method?: string; origin?: string } = {}) {
+  const port = o.port ?? PORT, q = request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { host: o.host ?? `localhost:${port}`, ...cookie(o.who ?? '', port), ...(o.origin ? { origin: o.origin } : {}) } }).end();
+  const [r] = await once(q, 'response'); let text = '';
+  for await (const d of r) text += d;
+  return { code: r.statusCode as number, text, headers: r.headers as Record<string, string | string[] | undefined> };
+}
+const get = async (path: string, host?: string) => (await ask(path, { host, who: 'admin' })).code;
+const refusedSocket = async (who: string, port = PORT) => { const [e] = await once(new WebSocket(`ws://localhost:${port}/ws`, { origin: `http://localhost:${port}`, headers: cookie(who, port) }), 'error'); return String(e); };
 
 test('other web sites and host names are refused', async () => {
   for (const origin of ['http://evil.example', undefined]) {
-    const ws = new WebSocket(`ws://localhost:${PORT}/ws`, origin ? { origin } : {});
+    const ws = new WebSocket(`ws://localhost:${PORT}/ws`, { ...(origin ? { origin } : {}), headers: cookie('admin') });
     const [e] = await once(ws, 'error');
     assert.match(String(e), /401/);
   }
@@ -99,4 +118,82 @@ test('real target against a stand-in: locks, stages, records, and a clean return
   await p.call('connect', { target: 'virtual' });
   assert.equal(p.last.state.target, 'virtual');
   p.ws.close();
+});
+
+test('without a valid sign-in only the sign-in page opens', async () => {
+  for (const who of ['', 'wrong', 'stranger']) {
+    const r = await ask('/', { who });
+    assert.equal(r.code, 200); assert.match(r.text, /Sign in with Google/); assert.doesNotMatch(r.text, /<script/);
+    for (const p of ['/index.html', '/assets/index.js', '/robot/base.STL', '/auth/me']) assert.equal((await ask(p, { who })).code, 401, p);
+    assert.match(await refusedSocket(who), /401/);
+  }
+  assert.deepEqual(JSON.parse((await ask('/auth/me', { who: 'user' })).text).admin, false);
+});
+
+test('without settings for sign-in nobody gets in', async () => {
+  const r = await ask('/', { port: PORT + 2, who: 'admin' });
+  assert.match(r.text, /not set up yet/);
+  assert.equal((await ask('/robot/base.STL', { port: PORT + 2, who: 'admin' })).code, 401);
+  assert.equal((await ask('/auth/login', { port: PORT + 2 })).code, 200); // shows the steps, does not go to Google
+  assert.match(await refusedSocket('admin', PORT + 2), /401/);
+});
+
+test('sign-in goes to Google and returns to the address in use; a made-up return is refused', async () => {
+  const r = await ask('/auth/login', { host: `127.0.0.1:${PORT}` }), to = new URL(String(r.headers.location));
+  assert.equal(r.code, 302); assert.equal(to.host, 'accounts.google.com');
+  assert.equal(to.searchParams.get('redirect_uri'), `http://127.0.0.1:${PORT}/auth/callback`);
+  assert.match(String(r.headers['set-cookie']), /HttpOnly; SameSite=Lax/);
+  const back = await ask(`/auth/callback?code=x&state=${to.searchParams.get('state')}`);
+  assert.equal(back.code, 403); assert.equal(back.headers['set-cookie'], undefined);
+  assert.equal((await ask('/auth/login', { host: 'evil.example' })).code, 403);
+});
+
+test('only the administrator can see and change the approved emails', async () => {
+  const u = await page(PORT, 'user'), a = await page();
+  assert.equal(u.last.me.admin, false); assert.equal(a.last.me.admin, true);
+  for (const op of ['users', 'userAdd', 'userRemove']) await assert.rejects(u.call(op, { email: 'x@test.example' }), /Only the administrator/);
+  await a.call('userAdd', { email: 'New@Test.example' });
+  assert.ok((await a.call('users')).users.some((x: { email: string }) => x.email === 'new@test.example'));
+  u.ws.close(); a.ws.close();
+});
+
+test('removing a person who is jogging closes the window and stops the arm', async () => {
+  const p = await page(PORT, 'leaver'), a = await page();
+  await a.call('servo', { on: true }); await wait(300);
+  const t = setInterval(() => void p.call('jog', { mode: 'joint', dir: [-1, 0, 0, 0, 0, 0] }).catch(() => {}), 50);
+  const from = a.last.station.joints[0]; await wait(500);
+  const closed = once(p.ws, 'close');
+  await a.call('userRemove', { email: 'leaver@test.example' });
+  const [code] = await closed; clearInterval(t);
+  assert.equal(code, 4401);
+  await wait(300); const stopped = a.last.station.joints[0]; await wait(300);
+  assert.ok(stopped < from - 1); assert.equal(a.last.station.joints[0], stopped);
+  assert.match(await refusedSocket('leaver'), /401/);
+  a.ws.close();
+});
+
+test('signing out closes the windows of that sign-in; other web sites cannot do it', async () => {
+  const p = await page(PORT, 'user');
+  assert.equal((await ask('/auth/logout', { who: 'user' })).code, 405);
+  for (const origin of ['http://evil.example', undefined]) assert.equal((await ask('/auth/logout', { who: 'user', method: 'POST', origin })).code, 403);
+  assert.equal((await ask('/auth/me', { who: 'user' })).code, 200);
+  const closed = once(p.ws, 'close');
+  assert.equal((await ask('/auth/logout', { who: 'user', method: 'POST', origin: `http://localhost:${PORT}` })).code, 204);
+  assert.equal((await closed)[0], 4401); assert.equal((await ask('/auth/me', { who: 'user' })).code, 401);
+});
+
+test('after the sign-in has ended an open window can stop the robot and nothing else', async () => {
+  const a = await page(PORT + 1);
+  await a.call('servo', { on: true }); await wait(300);
+  const from = a.last.station.joints[0], jog = (dir: number) => late.call('jog', { mode: 'joint', dir: [dir, 0, 0, 0, 0, 0] });
+  const t = setInterval(() => void jog(a.last.station.joints[0] > 60 ? -1 : 1).catch(() => {}), 50);
+  await wait(500); assert.ok(Math.abs(a.last.station.joints[0] - from) > 1);
+  await wait(Math.max(0, LATE_ENDS - Date.now()) + 1500);
+  const stopped = a.last.station.joints[0], seen = late.last.station; await wait(300);
+  assert.equal(a.last.station.joints[0], stopped); assert.equal(late.last.station, seen); // no movement, no live data
+  clearInterval(t);
+  for (const op of ['jog', 'servo', 'run', 'pcRead', 'connect']) await assert.rejects(late.call(op, { mode: 'joint', dir: [1, 0, 0, 0, 0, 0] }), /sign-in has ended/);
+  await late.call('stop');
+  assert.match(await refusedSocket('late', PORT + 1), /401/);
+  late.ws.close(); a.ws.close();
 });

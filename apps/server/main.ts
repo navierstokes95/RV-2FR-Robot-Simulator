@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, statSync, type WriteStream } from 'node:fs';
-import { createServer, type IncomingMessage } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -11,6 +11,8 @@ import { formatValue, parseProgram, untaught, type JntValue, type PosValue, type
 import { compare, RobotLink, type Stages, type Target } from '../../packages/link/link.ts';
 import type { JogMode } from '../../packages/link/limits.ts';
 import type { Colour } from '../../packages/station/station.ts';
+import { Auth, Refused, SESSION_MS, type Session } from './auth.ts';
+import { setupPage, signInPage } from './pages.ts';
 import { Folder, stamp, writeSafe } from './store.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -25,6 +27,7 @@ const pc = new Folder(join(DATA, 'programs'), originals);
 const virtualStore = new Folder(join(DATA, 'virtual'), originals);
 const backups = { virtual: new Folder(join(DATA, 'backups', 'virtual-controller')), real: new Folder(join(DATA, 'backups', 'real-controller')), pc: new Folder(join(DATA, 'backups', 'pc')) };
 mkdirSync(join(DATA, 'logs'), { recursive: true });
+const auth = new Auth(DATA);
 
 // --- Virtual controller, running in real time ---
 const read = (f: Folder): ProgramFile[] => f.names().map((n) => f.read(n));
@@ -60,13 +63,17 @@ let limits = { minZ: 40, jointMargin: 3 };
 let watch: RobotLink['watch'] = [{ name: 'M_SILCNT', cls: 'M' }, { name: 'M_BLKCNT', cls: 'M' }, { name: 'M_RETURN', cls: 'M' }, { name: 'M_EDGEDIR', cls: 'M' }, { name: 'P_EDGEPOS', cls: 'P' }];
 let csv: { file: WriteStream; path: string; rows: number } | null = null;
 
+/** Screens that get live data. */
 const clients = new Set<WebSocket>();
-const push = (m: object): void => { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === 1 && c.bufferedAmount < 2e6) c.send(s); };
+/** Everyone who is connected. After 12 hours a screen leaves `clients` but stays here, so that its STOP still works. */
+const signedIn = new Map<WebSocket, Session>();
+const send = (to: Iterable<WebSocket>, m: object): void => { const s = JSON.stringify(m); for (const c of to) if (c.readyState === 1 && c.bufferedAmount < 2e6) c.send(s); };
+const push = (m: object): void => send(clients, m);
 const state = (): object => ({
   t: 'state', target: link?.target ?? null, connected: !!link?.client.connected, connecting, message, info: link?.info ?? {}, address, virtualPort, stages, stageLog,
   speedCap: link?.speedCap ?? 100, limits, watch, simSpeed, logging: csv ? { path: relative(ROOT, csv.path), rows: csv.rows } : null,
 });
-const pushState = (): void => push(state());
+const pushState = (): void => send(signedIn.keys(), state());
 
 async function connect(target: Target, host: string, port: number): Promise<void> {
   if (connecting) throw new Error('A connection attempt is already running');
@@ -103,6 +110,9 @@ function logRow(l: RobotLink): void {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Args = any;
 const trace = new Set<WebSocket>();
+const admin = (ws: WebSocket): void => { if (!auth.isAdmin(signedIn.get(ws)?.email ?? '')) throw new Error('Only the administrator can do this'); };
+/** What still works in an open window after the sign-in has ended. */
+const ALWAYS = new Set(['stop', 'jogEnd']);
 const ops: Record<string, (a: Args, ws: WebSocket) => unknown> = {
   connect: (a) => {
     if (a.target === 'virtual') return connect('virtual', HOST, virtualPort); // never an address from the screen
@@ -206,6 +216,11 @@ const ops: Record<string, (a: Args, ws: WebSocket) => unknown> = {
     pushState();
   },
 
+  // Approved emails
+  users: (_a, ws) => { admin(ws); return auth.list(); },
+  userAdd: (a, ws) => { admin(ws); auth.add(a.email); },
+  userRemove: (a, ws) => { admin(ws); auth.remove(a.email); checkSessions(); },
+
   // Virtual station
   load: (a) => { if (!['red', 'silver', 'black'].includes(a.colour)) throw new Error('Unknown colour'); virtual().station.load(a.colour as Colour, !!a.defective); },
   button: (a) => { const b = virtual().station.buttons; if (!(a.name in b)) throw new Error('Unknown button'); b[a.name as keyof typeof b] = !!a.on; },
@@ -228,39 +243,85 @@ setInterval(() => {
 // --- Web server for this PC only ---
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.stl': 'model/stl', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm' };
 const local = (h: string | undefined): boolean => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h ?? '');
+const sameOrigin = (q: IncomingMessage): boolean => { try { return local(q.headers.host) && local(new URL(q.headers.origin ?? '').host); } catch { return false; } };
+// Cookies are shared by all ports of localhost, so the name includes the port.
+const COOKIE = `rv2fr_${PORT}`, LOGIN_COOKIE = `rv2fr_login_${PORT}`;
+const cookie = (q: IncomingMessage, name: string): string | undefined => q.headers.cookie?.split(/; */).find((c) => c.startsWith(name + '='))?.slice(name.length + 1);
+const setCookie = (name: string, value: string, path: string, ms: number): string => `${name}=${value}; Path=${path}; Max-Age=${Math.floor(ms / 1000)}; HttpOnly; SameSite=Lax`;
+const session = (q: IncomingMessage): Session | null => auth.find(cookie(q, COOKIE));
+const me = (s: Session): object => ({ email: s.email, admin: auth.isAdmin(s.email), expires: s.expires });
+const html = (r: ServerResponse, code: number, body: string): void => { r.writeHead(code, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" }).end(body); };
+const go = (r: ServerResponse, to: string, cookies: string[] = []): void => { r.writeHead(302, { location: to, 'cache-control': 'no-store', 'set-cookie': cookies }).end(); };
+const signInOrSetup = (r: ServerResponse): void => { const p = auth.setupProblem(); html(r, 200, p ? setupPage(p) : signInPage()); };
+async function authPath(path: string, q: IncomingMessage, r: ServerResponse): Promise<void> {
+  if (path === '/auth/') { if (session(q)) go(r, '/'); else signInOrSetup(r); }
+  else if (path === '/auth/me') { const s = session(q); r.writeHead(s ? 200 : 401, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(s && me(s))); }
+  else if (path === '/auth/login') {
+    try { const l = auth.begin(`http://${q.headers.host}/auth/callback`); go(r, l.url, [setCookie(LOGIN_COOKIE, l.state, '/auth/', 600_000)]); } catch (e) { if (!(e instanceof Refused)) throw e; signInOrSetup(r); }
+  } else if (path === '/auth/callback') {
+    try {
+      const fresh = await auth.finish(new URL(q.url!, 'http://localhost').searchParams, cookie(q, LOGIN_COOKIE));
+      const old = session(q);
+      if (old) { auth.end(old); checkSessions(); } // other windows reconnect with the new sign-in
+      go(r, '/', [setCookie(COOKIE, fresh, '/', SESSION_MS), setCookie(LOGIN_COOKIE, '', '/auth/', 0)]);
+    } catch (e) { if (!(e instanceof Refused)) throw e; html(r, 403, signInPage(e.message)); }
+  } else if (path === '/auth/logout') {
+    const s = session(q);
+    if (s) { auth.end(s); checkSessions(); }
+    r.writeHead(204, { 'set-cookie': setCookie(COOKIE, '', '/', 0) }).end();
+  } else r.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+}
 const http = createServer((q, r) => {
   const end = (code: number, text: string): void => { r.writeHead(code, { 'content-type': 'text/plain' }).end(text); };
   if (!local(q.headers.host)) return end(403, 'Only from this PC');
-  if (q.method !== 'GET' && q.method !== 'HEAD') return end(405, 'Not allowed');
   let path: string;
   try { path = decodeURIComponent(new URL(q.url!, 'http://localhost').pathname); } catch { return end(400, 'Bad address'); }
+  if (path === '/auth/logout' ? q.method !== 'POST' : q.method !== 'GET' && q.method !== 'HEAD') return end(405, 'Not allowed');
+  if (q.method === 'POST' && !sameOrigin(q)) return end(403, 'Not allowed');
+  if (path.startsWith('/auth/')) { authPath(path, q, r).catch((e: Error) => { console.error(e.message); if (!r.headersSent) end(500, 'The sign-in failed. See the program window.'); }); return; }
+  if (!session(q)) { if (path === '/') signInOrSetup(r); else end(401, 'Sign in first'); return; }
   const base = path.startsWith('/robot/') ? join(ROOT, 'assets', 'rv2fr') : join(ROOT, 'apps', 'web', 'dist');
   const file = resolve(base, '.' + (path.startsWith('/robot/') ? path.slice(6) : path === '/' ? '/index.html' : path));
   if (!file.startsWith(base + sep) || !existsSync(file) || !statSync(file).isFile()) return end(404, path === '/' ? 'Run "npm run build" first' : 'Not found');
-  r.writeHead(200, { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'cache-control': path.startsWith('/assets/') ? 'max-age=31536000' : 'no-cache' });
+  r.writeHead(200, { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'cache-control': path.startsWith('/assets/') ? 'private, max-age=31536000' : 'no-store' });
   createReadStream(file).pipe(r);
 });
-const sameOrigin = (q: IncomingMessage): boolean => { try { return local(q.headers.host) && local(new URL(q.headers.origin ?? '').host); } catch { return false; } };
 // Other web sites open in the browser must not be able to reach the robot.
-const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4e6, verifyClient: (i: { req: IncomingMessage }) => sameOrigin(i.req) });
-wss.on('connection', (ws) => {
-  clients.add(ws);
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4e6, verifyClient: (i: { req: IncomingMessage }) => sameOrigin(i.req) && !!session(i.req) });
+/** Ends what a screen was doing: live data, a jog, buttons held on the virtual panel. */
+function leave(ws: WebSocket, reason: string): void {
+  clients.delete(ws); trace.delete(ws);
+  if (jogOwner === ws) { jogOwner = null; void link?.jogEnd(reason); }
+  // Buttons on the virtual panel spring back when their screen closes.
+  if (!clients.size) { vc.station.buttons.start = vc.station.buttons.reset = vc.station.buttons.stop = false; }
+}
+/** Closes the windows of people who signed out or were removed, and limits those whose 12 hours are over. */
+function checkSessions(): void {
+  for (const [ws, s] of signedIn) {
+    const st = auth.status(s);
+    if (st === 'gone') { signedIn.delete(ws); leave(ws, 'Signed out'); ws.close(4401, 'Signed out'); }
+    else if (st === 'expired' && clients.has(ws)) leave(ws, 'The sign-in has ended');
+  }
+}
+setInterval(checkSessions, 1000);
+wss.on('connection', (ws, q) => {
+  const s = session(q);
+  if (!s) { ws.close(4401, 'Signed out'); return; }
+  signedIn.set(ws, s); clients.add(ws);
+  ws.send(JSON.stringify({ t: 'me', ...me(s) }));
   ws.send(JSON.stringify(state()));
   ws.on('message', async (d) => {
     let id: number | undefined;
     try {
       const m = JSON.parse(String(d)) as { id: number; op: string; a?: Args };
       id = m.id;
+      const st = signedIn.has(ws) ? auth.status(s) : 'gone';
+      if (st === 'gone' || (st === 'expired' && !ALWAYS.has(m.op))) throw new Error('Your sign-in has ended. Sign in again.');
       if (!Object.hasOwn(ops, m.op)) throw new Error('Unknown request');
       ws.send(JSON.stringify({ t: 'reply', id, ok: true, r: (await ops[m.op]!(m.a ?? {}, ws)) ?? null }));
     } catch (e) { ws.send(JSON.stringify({ t: 'reply', id, ok: false, e: (e as Error).message })); }
   });
-  const gone = (): void => {
-    clients.delete(ws); trace.delete(ws);
-    if (jogOwner === ws) { jogOwner = null; void link?.jogEnd('The screen was closed'); }
-    // Buttons on the virtual panel spring back when their screen closes.
-    if (!clients.size) { vc.station.buttons.start = vc.station.buttons.reset = vc.station.buttons.stop = false; }
-  };
+  const gone = (): void => { signedIn.delete(ws); leave(ws, 'The screen was closed'); };
   ws.on('close', gone); ws.on('error', gone);
 });
 const failed = (e: NodeJS.ErrnoException): void => {
@@ -271,6 +332,7 @@ const failed = (e: NodeJS.ErrnoException): void => {
 http.on('error', failed); wss.on('error', failed);
 http.listen(PORT, HOST, () => {
   console.log(`RV-2FR simulator: http://localhost:${PORT}`);
+  if (auth.setupProblem()) console.log('Sign-in is not set up yet. Open the address above to see what to do.');
   console.log(`Virtual controller: ${HOST}:${virtualPort}`);
   connect('virtual', HOST, virtualPort).catch((e: Error) => console.error(e.message));
 });

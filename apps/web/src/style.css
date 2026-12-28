@@ -26,6 +26,7 @@ nav a:hover { color: var(--ink); } nav a[aria-current] { color: var(--ink); font
 .chip.on { color: var(--goodtext); border-color: currentColor; } .chip.bad, .chip.real { background: #c42b2c; border-color: #c42b2c; color: #fff; font-weight: 600; }
 button.stop { background: #c42b2c; border-color: #c42b2c; color: #fff; font-weight: 700; min-width: 92px; min-height: 38px; } button.stop:hover:not(:disabled) { background: #a92324; }
 .realbanner, .lost { padding: 8px 16px; font-weight: 600; background: #c42b2c; color: #fff; } .lost { background: #5b4300; }
+.lost a { color: inherit; } .account { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .users { margin: 4px 0 12px; } .users .address { overflow-wrap: anywhere; } .users .acts { text-align: right; padding-right: 0; }
 main { flex: 1; min-height: 0; display: flex; } .screen { flex: 1; min-width: 0; min-height: 0; padding: 14px; gap: 14px; overflow: auto; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 400px; overflow: hidden; } .side { overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 2px; }
 .viewslot, .view3d { position: relative; width: 100%; height: 100%; min-height: 260px; border-radius: 8px; overflow: hidden; } .view3d canvas { display: block; touch-action: none; }
