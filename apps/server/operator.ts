@@ -34,13 +34,13 @@ export class Desk {
     }
     mine.waiting.push({ id: p.id, email: p.email });
   }
-  /** Somebody at the station gives the robot to a waiting person, at most until `last`. */
-  unlock(robot: number, id: number, last = Infinity): void {
+  /** Somebody at the station gives the robot to a waiting person for some time [ms], at most until `last`. */
+  unlock(robot: number, id: number, time = TURN_MS, last = Infinity): void {
     const t = this.turn(robot), p = t.waiting.find((x) => x.id === id);
     if (t.operator) throw new Error(`${t.operator.email} still operates this robot. Lock it first.`);
     if (!p) throw new Error('This person is no longer waiting');
     t.waiting = t.waiting.filter((x) => x !== p);
-    t.operator = { ...p, until: Math.min(this.clock() + TURN_MS, last) };
+    t.operator = { ...p, until: Math.min(this.clock() + Math.min(time, TURN_MS), last) };
   }
   /** Ends the turn at one robot. */
   end(robot: number, reason: string): void {

@@ -29,7 +29,7 @@ export const problem = (e: unknown): void => toast((e as Error).message, 'error'
 
 export function ask(title: string, text: string | Node, yes: string, danger = false): Promise<boolean> {
   return new Promise((done) => {
-    const no = h('button', { type: 'submit', value: 'no', autofocus: true }, 'Cancel');
+    const no = h('button', { type: 'submit', value: 'no', autofocus: true, formNoValidate: true }, 'Cancel');
     const d = h('dialog', { onclose: () => { done(d.returnValue === 'yes'); d.remove(); } },
       h('form', { method: 'dialog' }, h('h2', null, title), typeof text === 'string' ? h('p', null, text) : text, h('div', { class: 'row end' }, no, h('button', { type: 'submit', value: 'yes', class: danger ? 'danger' : 'primary' }, yes))));
     document.body.append(d);

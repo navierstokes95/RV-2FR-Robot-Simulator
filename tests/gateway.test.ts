@@ -47,7 +47,8 @@ test('nobody operates without an unlock, and only at the robot PC can somebody u
   await assert.rejects(ben.call('ask'), /not approved/);
   await ann.call('ask');
   await assert.rejects(ann.call('ask'), /already waiting/);
-  const give = { robot: 1, person: ann.id, confirm: true };
+  const give = { robot: 1, person: ann.id, minutes: 30, confirm: true };
+  for (const minutes of [undefined, 0, -5, 1.5, 721, '30', null, NaN]) await assert.rejects(boss.call('unlock', { ...give, minutes }), /Choose a time/);
   await assert.rejects(ann.call('unlock', give), /only on the robot PC/); await assert.rejects(far.call('unlock', give), /only on the robot PC/);
   await assert.rejects(far.call('lock', { robot: 1 }), /only on the robot PC/);
   const benHere = await l.page('ben', null, 'station'); await assert.rejects(benHere.call('unlock', give), /not approved/);
@@ -81,6 +82,11 @@ test('a lost operator, a removed tick and the time limit each stop the arm and l
   const cut = await start('ann'); cut.ws.terminate(); await over(/lost/, null);
   const removed = await start('cem'); l.fake.people.set('cem@test.example', { admin: false, approved: true, real: false }); await l.gateway.recheck(); await over(/No longer approved/, removed); assert.equal(removed.last.me.real, false); removed.close();
   const long = await start('dia'); l.time.add += 3600_000; await wait(700); assert.equal(boss.last.lobby.robots[0].operator?.email, 'dia@test.example'); await l.signIn('boss', l.cookies.get('boss')); l.time.add += 11 * 3600_000; await over(/time is over|sign-in has ended/, long); long.close(); l.time.add = 0;
+
+  // The time that was chosen at the unlock.
+  const short = await l.page('ann', 1); await short.call('ask'); await boss.call('unlock', { robot: 1, person: short.id, minutes: 15, confirm: true }); if (!short.last.state.connected) await short.call('connect', { confirm: true });
+  await short.call('servo', { on: true, confirm: true }); await short.call('resetProgram'); await short.call('run', { name: 'SWING', cycle: false, confirm: true }); await wait(200); assert.equal(await l.moving(1), true);
+  l.time.add += 14 * 60_000; await wait(700); assert.equal(boss.last.lobby.robots[0].operator?.id, short.id); l.time.add += 60_000; await over(/The time is over/, short); short.close(); l.time.add = 0;
 
   // A jog ends at once when the window goes away.
   const j = await l.page('eva', 1); await l.operate(boss, j, 1); await j.call('resetProgram'); const stop = l.jog(j, 1); await wait(500); assert.equal(await l.moving(1), true);

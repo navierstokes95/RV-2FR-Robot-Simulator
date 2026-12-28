@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { validName } from '../../packages/core/program.ts';
 import type { Args, Screen } from '../../packages/host/host.ts';
 import { Refused, SESSION_MS, type Auth, type Session } from './auth.ts';
-import { Desk, type Operator } from './operator.ts';
+import { Desk, TURN_MS, type Operator } from './operator.ts';
 import { SCRIPT_HASH, signInPage } from './pages.ts';
 import type { AddressBook, Robot, Robots } from './robots.ts';
 
@@ -181,10 +181,12 @@ export class Gateway {
     unlock: (a, w) => {
       this.instructor(w);
       if (a.confirm !== true) throw new Error('Check the station first and confirm it');
+      const minutes = a.minutes, most = TURN_MS / 60_000;
+      if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > most) throw new Error(`Choose a time from 1 to ${most} minutes`);
       const r = this.o.robots.get(a.robot), p = [...this.wins.values()].find((x) => x.id === a.person);
       if (!p || !p.session.real || performance.now() - p.heard > SILENCE || this.o.auth.status(p.session) !== 'ok') throw new Error('This person is no longer waiting');
-      this.desk.unlock(r.set.id, p.id, p.session.expires);
-      console.log(`${new Date().toISOString()}  ${r.set.name}: unlocked for ${p.session.email} by ${w.session.email}`);
+      this.desk.unlock(r.set.id, p.id, minutes * 60_000, p.session.expires);
+      console.log(`${new Date().toISOString()}  ${r.set.name}: unlocked for ${p.session.email} by ${w.session.email}, ${minutes} min`);
       p.screen.send({ t: 'turn', robot: r.set.id, on: true, reason: '' });
       this.pushLobby();
     },

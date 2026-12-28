@@ -61,7 +61,7 @@ export async function lab(port: number, o: { tls?: { key: string; cert: string }
   };
   /** Gives a robot to a waiting window, connects it and passes the stages. */
   const operate = async (boss: Page, w: Page, robot: number, stages = 'ABC'): Promise<void> => {
-    await w.call('ask'); await boss.call('unlock', { robot, person: w.id, confirm: true });
+    await w.call('ask'); await boss.call('unlock', { robot, person: w.id, minutes: 720, confirm: true });
     if (!w.last.state.connected) await w.call('connect', { confirm: true });
     for (const s of stages) if (!w.last.state.stages[s]) await w.call('stage', { stage: s, passed: true, confirm: true });
   };

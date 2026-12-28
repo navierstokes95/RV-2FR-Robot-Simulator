@@ -14,7 +14,7 @@ A simulator of the Festo MPS Assembly Robot Station with a Mitsubishi RV-2FR arm
 1. Sign in on the website and select **Real robots**. A new tab shows the four robots.
 2. Open a robot. Everybody can watch and press **STOP**.
 3. Select **Ask to operate**. If somebody else operates it, you join the waiting list.
-4. The instructor checks the station and selects **Unlock** on the robot PC.
+4. The instructor checks the station, selects **Unlock** on the robot PC and chooses how long it lasts.
 5. Operate the robot. Select **Finish** when you are done.
 
 | | |
@@ -24,7 +24,7 @@ A simulator of the Festo MPS Assembly Robot Station with a Mitsubishi RV-2FR arm
 | Who may unlock and lock | The same people, but only in a browser on the robot PC itself |
 | How many at once | One person per robot and one robot per person, so four people |
 
-A turn ends when the operator finishes, signs out or loses the tick, when somebody locks the robot, or after 12 hours. It never lasts longer than the operator's sign-in, which also ends after 12 hours. If the operator's window closes, it ends at once. If their PC or network stops answering, it ends after 3 seconds. **Every end stops the arm and a running program.** The next person needs a new unlock. The servo stays on, as after any STOP.
+A turn ends when the operator finishes, signs out or loses the tick, when somebody locks the robot, or when the time is over that was chosen at the unlock, 12 hours at most. It never lasts longer than the operator's sign-in, which also ends after 12 hours. If the operator's window closes, it ends at once. If their PC or network stops answering, it ends after 3 seconds. **Every end stops the arm and a running program.** The next person needs a new unlock. The servo stays on, as after any STOP.
 
 **For the instructor**
 

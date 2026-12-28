@@ -5,14 +5,22 @@ import { ask, button, card, h, problem, put, toast } from './ui.ts';
 
 interface Addresses { robots: { id: number; name: string; colour: string; host: string; port: number; serial: string | null; connected: boolean }[]; later: boolean }
 
+const TIMES: [string, string][] = [['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour'], ['120', '2 hours'], ['240', '4 hours'], ['480', '8 hours'], ['720', '12 hours'], ['', 'Other']];
+
 /** All robots. On the robot PC the instructor also unlocks and locks them here. */
 export function overviewScreen(): ScreenEl {
   const grid = h('div', { class: 'robots' }), intro = h('p', { class: 'hint' });
   const send = (op: string, a: object): void => { call(op, a).catch(problem); };
+  let last = '720'; // the choice stays for the next person
   const unlock = async (r: LobbyRobot, p: { id: number; email: string }): Promise<void> => {
-    const text = h('div', null, h('p', null, h('b', null, p.email), ` can then move the arm of ${r.name} for up to 12 hours, until they finish, close the window or you lock it. Check now:`),
+    const known = TIMES.some(([v]) => v === last), pick = h('select', { 'aria-label': 'Time' }, ...TIMES.map(([v, t]) => h('option', { value: v }, t)));
+    const own = h('input', { type: 'number', min: 1, max: 720, step: 1, value: known ? '45' : last, 'aria-label': 'Minutes' }), other = h('label', { class: 'field' }, 'Minutes (1 to 720)', own);
+    const show = (): void => { other.hidden = pick.value !== ''; own.disabled = other.hidden; own.required = true; };
+    pick.value = known ? last : ''; pick.addEventListener('change', show); show();
+    const text = h('div', null, h('p', null, h('b', null, p.email), ` can then move the arm of ${r.name}.`),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Unlock for', pick), other), h('p', null, 'It ends earlier if they finish or close the window, or if you lock it. Check now:'),
       h('ul', null, ...[`The enclosure of ${r.name} is closed and nobody is inside.`, 'You can see the arm and reach its emergency stop quickly.', 'You stay here while the robot is unlocked.'].map((t) => h('li', null, t))));
-    if (await ask(`Unlock ${r.name}?`, text, `Unlock ${r.name}`, true)) send('unlock', { robot: r.id, person: p.id, confirm: true });
+    if (await ask(`Unlock ${r.name}?`, text, `Unlock ${r.name}`, true)) { last = pick.value || own.value; send('unlock', { robot: r.id, person: p.id, minutes: Number(last), confirm: true }); }
   };
   let shown = '';
   const draw = (): void => {
