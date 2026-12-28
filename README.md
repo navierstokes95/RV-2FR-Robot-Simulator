@@ -2,6 +2,11 @@
 
 A simulator of the Festo MPS Assembly Robot Station with a Mitsubishi RV-2FR arm. The same app can also connect to the real CR800 controller over Ethernet.
 
+There are two versions:
+
+- **Local app** (`npm start`): runs on one PC. Only this version can reach the real robot.
+- **[Website](#website-for-students)**: each student gets their own virtual robot in the browser. It never talks to the real robot.
+
 > **Status:** everything has been tested with the virtual controller only. Nothing has been tested on a real controller yet. The functions for the real robot stay locked until you pass the stages in [Commissioning](#commissioning-the-real-robot).
 
 > **This app is not a safety device.** STOP in the app is an ordinary network command. For safety, use the emergency stop at the station.
@@ -45,6 +50,7 @@ Keep `data/auth.json` private. Git ignores the `data` folder.
 **Daily use**
 
 - The administrator approves and removes emails on the **Users** screen. A removed person is signed out at once.
+- Only people with the **Real robot** tick, and the administrator, can connect to the real robot. The tick is off at first. While the real robot is connected, everyone else can only watch, edit programs on the PC and press STOP. Removing the tick stops that person's jog at once.
 - Signing in needs an internet connection. It then lasts 12 hours, also offline and after a restart of the app. Sign in before you connect the PC to the robot's network.
 - One hour before the end a message offers **Sign in again**. After the end, only STOP works in a window that is still open. A running program continues.
 - On a shared PC, select **Sign out** when you finish. A running program continues.
@@ -66,10 +72,10 @@ The grey line at the top of the control panel always says what the program is wa
 |---|---|
 | **Station** | Watch the station in 3D, use the control panel, add workpieces, refill or empty magazines, make faulty parts, run the simulation up to 10× faster |
 | **Jog** | Move by joint, XYZ or tool. Hold a button to move, or use steps. Choose the tool, open and close the hand, save the current position in a program |
-| **Programs** | Copy programs between PC and controller, compare, edit text and positions, check for errors |
+| **Programs** | Copy programs between PC and controller, download and upload `.prg` files, compare, edit text and positions, check for errors |
 | **Monitor** | Position, program slots, named inputs and outputs, variables, alarms, trend, CSV log |
 | **Connection** | Choose the controller, set limits, record commissioning stages, see every command sent |
-| **Users** | Approve and remove emails. Only for the administrator |
+| **Users** | Approve and remove emails, allow the real robot. Only for the administrator |
 
 ## Programs and files
 
@@ -98,6 +104,39 @@ When you send a program, the app:
 4. reads it back and compares every line and position.
 
 If the connection breaks before the save, the virtual controller keeps its old program. Confirm this on the real one in stage B.
+
+## Website for students
+
+Students open the website, sign in with Google and practise with their own virtual robot. Their programs are saved to their account. They start with the 14 original programs, and **Restore original** brings one back. Reloading the page restarts the virtual robot. The sign-in ends when the browser closes.
+
+The administrator also has **Users** (paste many emails at once) and **Student programs** (read, not change).
+
+**To use a student's program on the real robot**
+
+1. On the website, open the program and select **Download .prg**.
+2. In the local app on the robot PC, select **Upload .prg** on **Programs**. An existing program is copied to `data/backups` first.
+3. Check it, then send it to the controller as usual.
+
+The **Real robot** button on the website only opens the local app on the same PC. The website and the local app have **separate lists**. The tick on the website shows the button. The tick in the local app gives the permission.
+
+**Set up once**
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a project on the free Spark plan.
+2. Under **Authentication**, turn on **Google**. Create a **Firestore** database in production mode. Its location cannot be changed later.
+3. Add a **web app** and copy its values into `.env`, see `.env.example`. These values are not secret.
+4. In Firestore, create the collection `admins` with a document named like your email in lower-case letters, and in it the field `role` = `admin`. Administrators can only be set here.
+5. Install the Firebase tool with `npm install -g firebase-tools`, run `firebase login`, then `firebase use --add` and choose the project.
+6. Put it online:
+
+   ```powershell
+   npm run deploy:site
+   ```
+
+**Good to know**
+
+- Rules in `firestore.rules` protect the email list and the saved programs. The files of the simulator itself, with the original programs, can be downloaded by anyone.
+- The free plan allows 360 MB of downloads a day, about 70 first visits. Later visits need much less. Above the limit the site pauses until the next day.
+- The website keeps no dated backups. Download a program to keep an old version.
 
 ## Commissioning the real robot
 
@@ -142,7 +181,7 @@ If something does not match, open the command log on **Connection** and note the
 
 - Every start is on the virtual controller. The real robot needs a confirmation and shows a red banner.
 - Jog commands repeat about every 50 ms while the button is held. They end when you release the button, when the window loses focus, or when the page or the app closes. The open-source client says that the controller itself stops after about 140 ms without a command. Stage C checks this.
-- The speed limit is 10 % at every connection.
+- The speed limit is 10 % at every connection. The lowest tool height is set to at least 40 mm.
 - Before and during a jog the app checks the joint limits and the lowest tool height, and looks further ahead at higher speed. It does **not** check collisions with the station.
 - Servo on, program start, the hand and outputs each need a confirmation.
 
@@ -171,14 +210,22 @@ npm test
 npm run typecheck
 ```
 
+The rules of the website's database are tested with the local Firebase emulator. It needs Java and `firebase-tools`:
+
+```powershell
+npm run test:rules
+```
+
 | Folder | Contents |
 |---|---|
 | `packages/core` | Kinematics, motion, program files |
 | `packages/basic` | MELFA-BASIC parser and interpreter |
 | `packages/station` | Conveyor, magazines, sensors, workpieces |
 | `packages/controller` | Virtual controller and its Ethernet server |
-| `packages/link` | Ethernet client, stage locks and safety limits |
+| `packages/link` | Robot client (over Ethernet or in memory), stage locks and safety limits |
+| `packages/host` | Handles the requests of the screens, for the local server and the website |
 | `apps/server`, `apps/web` | Local server and interface. Sign-in is in `apps/server/auth.ts` |
+| `apps/site` | Website: Firebase sign-in, saved programs, virtual robot in a Web Worker |
 
 `RV2FR_PORT` changes the web port and `RV2FR_VIRTUAL_PORT` the port of the virtual controller (10001).
 

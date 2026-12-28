@@ -213,6 +213,7 @@ test('only people with the Real robot tick can use the real robot; others can wa
 
   for (const stage of ['A', 'B']) await a.call('stage', { stage, passed: true, confirm: true });
   await a.call('userReal', { email: 'operator@test.example', on: true });
+  const sent = Date.now(); while (!o.last.me.real && Date.now() - sent < 2000) await wait(5); // another connection, so it can arrive after the reply
   assert.equal(o.last.me.real, true);
   await o.call('servo', { on: true, confirm: true }); await wait(300);
   const from = a.last.status.joints[0], t = jogging(o, -1);

@@ -1,6 +1,7 @@
 import { call, isReal, now, on } from './api.ts';
 import { Trend } from './chart.ts';
 import { INPUTS, OUTPUTS, bit } from './io.ts';
+import { SITE } from './place.ts';
 import { act, button, card, choice, flag, h, problem, put } from './ui.ts';
 
 export function monitorScreen(): { el: HTMLElement; show: () => void } {
@@ -46,7 +47,7 @@ export function monitorScreen(): { el: HTMLElement; show: () => void } {
     ins.set(); outs.set();
     vars.replaceChildren(...s.watch.map((w) => h('tr', null, h('td', { class: 'mono' }, w.name), h('td', { class: 'mono' }, w.value))));
   });
-  const state = (): void => { const l = now.state?.logging; put(logBtn, l ? 'Stop CSV log' : 'Start CSV log'); put(logText, l ? `Writing ${l.path}` : 'Saved in data/logs'); if (document.activeElement !== names) names.value = now.state?.watch.map((w) => w.name).join(', ') ?? ''; };
+  const state = (): void => { const l = now.state?.logging; put(logBtn, l ? 'Stop CSV log' : 'Start CSV log'); put(logText, SITE ? (l ? 'Recording' : 'Downloaded when you stop the log') : l ? `Writing ${l.path}` : 'Saved in data/logs'); if (document.activeElement !== names) names.value = now.state?.watch.map((w) => w.name).join(', ') ?? ''; };
   on('state', state); state();
   alarms.append(h('li', { class: 'none' }, 'No alarms since this page was opened.'));
   const setVars = (): void => { call('watch', { list: names.value.split(/[\s,]+/).filter(Boolean) }).catch(problem); };

@@ -4,6 +4,8 @@ import 'monaco-editor/editor/contrib/comment/browser/comment.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import { numberLines } from '../../../packages/core/program.ts';
 import { call, isReal, now, on } from './api.ts';
+import { MAX_PROGRAM, download, fromBytes, nameOf, toBytes } from './files.ts';
+import { SITE, WORDS } from './place.ts';
 import { ask, button, choice, flag, h, problem, put, toast } from './ui.ts';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -56,7 +58,7 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
   };
   const save = async (): Promise<void> => {
     if (!open) return;
-    try { number(); const t = ed.getValue(); await call('pcSave', { name: open, text: t.replace(/\r?\n/g, '\r\n') }); saved = t; marks.delete(open); toast(`${open} saved on the PC.`); await check(true); await listPc(); } catch (e) { problem(e); }
+    try { number(); const t = ed.getValue(); await call('pcSave', { name: open, text: t.replace(/\r?\n/g, '\r\n') }); saved = t; marks.delete(open); toast(`${open} ${WORDS.saved}.`); await check(true); await listPc(); } catch (e) { problem(e); }
   };
   ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save());
   ed.onDidChangeModelContent(() => draw());
@@ -67,8 +69,8 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
   const compareAll = (): Promise<void> => work(async () => { for (const p of pcNames) if (ctl?.includes(p.name)) { put(note, `Comparing ${p.name}`); await compareOne(p.name); draw(); } });
   const compareOpen = (n: string): Promise<void> => work(async () => {
     const d = await compareOne(n), a = await call<string>('ctlRead', { name: n }), b = await call<string>('pcRead', { name: n });
-    if (!d.length) { toast(`${n} is the same on the PC and the controller.`); return; }
-    put(title, `${n}: controller (left) and PC (right)`);
+    if (!d.length) { toast(`${n} is the same in ${WORDS.where} and the controller.`); return; }
+    put(title, `${n}: controller (left) and ${WORDS.copy} (right)`);
     diffBox.hidden = false; box.hidden = posBox.hidden = true; tabs.set('' as 'code');
     diff ??= monaco.editor.createDiffEditor(diffBox, { ...opts, readOnly: true, originalEditable: false, useInlineViewWhenSpaceIsLimited: false });
     const once = diff.onDidUpdateDiff(() => { once.dispose(); diff!.revealFirstDiff(); });
@@ -77,17 +79,17 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
     old?.original.dispose(); old?.modified.dispose();
   });
   const toPc = async (n: string): Promise<void> => {
-    if (pcNames.some((p) => p.name === n) && !(await ask('Copy to PC', `Replace the PC copy of ${n} with the controller's version? The PC copy is saved in data/backups first.`, 'Replace'))) return;
+    if (pcNames.some((p) => p.name === n) && !(await ask(`Copy to ${WORDS.where}`, `Replace the ${WORDS.copy} of ${n} with the controller's version?${SITE ? '' : ' The PC copy is saved in data/backups first.'}`, 'Replace'))) return;
     await work(async () => { const r = await call<{ lines: number; positions: number }>('upload', { name: n }); marks.set(n, 'Same'); toast(`${n} copied to the PC: ${r.lines} lines, ${r.positions} positions.`); await listPc(); if (open === n) await load(n); });
   };
   const toCtl = async (n: string): Promise<void> => {
     if (open === n && dirty()) { toast(`Save ${n} first.`, 'error'); return; }
-    if (!(await ask(isReal() ? 'Send to the real robot' : 'Send to controller', `Replace ${n} in the controller with the PC copy? The controller's version is saved in data/backups first.`, 'Send', isReal()))) return;
+    if (!(await ask(isReal() ? 'Send to the real robot' : 'Send to controller', `Replace ${n} in the controller with the ${WORDS.copy}?${SITE ? '' : " The controller's version is saved in data/backups first."}`, 'Send', isReal()))) return;
     await work(async () => {
       const r = await call<{ ok: boolean; backup: string | null; differences: unknown[] }>('download', { name: n });
       marks.set(n, r.ok ? 'Same' : `${r.differences.length} different`);
       if (ctl && !ctl.includes(n)) ctl = [...ctl, n];
-      if (r.ok) toast(`${n} sent and checked.${r.backup ? ` Old version: ${r.backup}` : ''}`); else toast(`${n} was sent, but ${r.differences.length} lines differ from the PC copy. Do not run it. Old version: ${r.backup}`, 'error');
+      if (r.ok) toast(`${n} sent and checked.${r.backup ? ` Old version: ${r.backup}` : ''}`); else toast(`${n} was sent, but ${r.differences.length} lines differ from the ${WORDS.copy}. Do not run it.${r.backup ? ` Old version: ${r.backup}` : ''}`, 'error');
     });
   };
   const draw = (): void => {
@@ -96,11 +98,11 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
       const pc = pcNames.find((p) => p.name === n), c = ctl?.includes(n);
       const b = (t: string, l: string, fn: () => unknown, off: boolean): HTMLButtonElement => { const x = button(t, fn); x.disabled = off; x.title = l; x.setAttribute('aria-label', `${l}: ${n}`); return x; };
       return h('tr', { class: n === open ? 'current' : '' }, h('td', null, pc ? h('button', { type: 'button', class: 'link', onclick: () => void openPc(n) }, n) : n), h('td', null, pc ? String(pc.lines) : '–'), h('td', null, ctl ? (c ? 'Yes' : 'No') : '?'), h('td', { class: marks.get(n)?.includes('different') ? 'warntext' : '' }, marks.get(n) ?? ''),
-        h('td', { class: 'acts' }, b('To PC', 'Copy from controller to PC', () => toPc(n), no || !c), b('To controller', 'Send from PC to controller', () => toCtl(n), no || !pc || locked), b('Compare', 'Compare PC and controller', () => compareOpen(n), no || !c || !pc)));
+        h('td', { class: 'acts' }, b(WORDS.toCopy, `Copy from controller to ${WORDS.where}`, () => toPc(n), no || !c), b('To controller', `Send from ${WORDS.where} to controller`, () => toCtl(n), no || !pc || locked), b('Compare', `Compare ${WORDS.where} and controller`, () => compareOpen(n), no || !c || !pc)));
     }));
     if (open && diffBox.hidden) put(title, dirty() ? `${open} (not saved)` : open);
     flag(el, 'busy', busy);
-    for (const x of [saveBtn, checkBtn]) x.disabled = !open;
+    for (const x of [saveBtn, checkBtn, fileBtn, originalBtn]) x.disabled = !open;
     readBtn.disabled = allBtn.disabled = no; if (!ctl) allBtn.disabled = true;
   };
 
@@ -131,7 +133,30 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
     try { if (pcNames.some((p) => p.name === n)) throw new Error(`${n} already exists`); if (!(await loseChanges())) return; await call('pcSave', { name: n, text: "1 'New program\r\n2 End\r\n" }); newName.value = ''; await listPc(); await load(n); } catch (x) { problem(x); }
   };
   const extra = h('input', { type: 'text', placeholder: 'Other names', 'aria-label': 'Other program names to look for in the controller', size: 12 });
-  const readBtn = button('Read controller', () => listCtl()), allBtn = button('Compare all', () => compareAll()), saveBtn = button('Save on PC', () => save(), 'primary'), checkBtn = button('Check', () => check().catch(problem));
+  const readBtn = button('Read controller', () => listCtl()), allBtn = button('Compare all', () => compareAll()), saveBtn = button(WORDS.save, () => save(), 'primary'), checkBtn = button('Check', () => check().catch(problem));
+  const fileBtn = button('Download .prg', async () => {
+    if (!open) return;
+    if (dirty()) { toast(`Save ${open} first.`, 'error'); return; }
+    try { download(`${open}.prg`, toBytes(await call<string>('pcRead', { name: open }))); } catch (e) { problem(e); }
+  });
+  const take = async (f: File): Promise<void> => {
+    try {
+      const n = nameOf(f.name);
+      if (f.size > MAX_PROGRAM) throw new Error('This file is too large for a program');
+      const text = fromBytes(new Uint8Array(await f.arrayBuffer())), old = pcNames.some((p) => p.name === n);
+      if (old && !(await ask(`Replace ${n}?`, `${n} is already in ${WORDS.where}. Replace it with the file?${SITE ? '' : ' The old version is saved in data/backups first.'}`, 'Replace'))) return;
+      if (open !== n && !(await loseChanges())) return;
+      await call('pcSave', { name: n, text });
+      marks.delete(n); toast(`${n} ${WORDS.saved}.`); await listPc(); await load(n); await check(true);
+    } catch (e) { problem(e); }
+  };
+  const picker = h('input', { type: 'file', accept: '.prg', hidden: true, onchange: () => { const f = picker.files?.[0]; picker.value = ''; if (f) void take(f); } });
+  const originalBtn = button('Restore original', async () => {
+    const n = open;
+    if (!n || !(await ask(`Restore ${n}?`, `Your version of ${n} is deleted and the original program comes back.`, 'Restore', true))) return;
+    try { await call('restore', { name: n }); marks.delete(n); toast(`The original ${n} is back.`); await listPc(); await load(n); } catch (e) { problem(e); }
+  });
+  originalBtn.hidden = !SITE;
   on('progress', (p) => { put(note, p.text); bar.hidden = false; bar.value = p.all ? (100 * p.done) / p.all : 0; });
   let was = '', tried = false;
   on('state', (s) => { const k = `${s.target}${s.connected}`; if (k !== was) { was = k; ctl = null; tried = false; marks.clear(); draw(); } });
@@ -139,8 +164,9 @@ export function programsScreen(): { el: HTMLElement; show: () => void } {
   addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
   const el = h('div', { class: 'screen programs' },
     h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', null, 'Programs'), h('span', { class: 'grow' }), extra, readBtn, allBtn), h('div', { class: 'row' }, bar, note),
-      h('table', { class: 'proglist' }, h('thead', null, h('tr', null, ...['Program', 'PC lines', 'In controller', 'Compared', ''].map((t) => h('th', null, t)))), rows), h('form', { class: 'row', onsubmit: create }, newName, h('button', { type: 'submit' }, 'New program'))),
-    h('section', { class: 'card edit' }, h('div', { class: 'head' }, title, h('span', { class: 'grow' }), tabs.el, checkBtn, saveBtn), box, diffBox, posBox));
+      h('table', { class: 'proglist' }, h('thead', null, h('tr', null, ...['Program', WORDS.lines, 'In controller', 'Compared', ''].map((t) => h('th', null, t)))), rows), h('form', { class: 'row', onsubmit: create }, newName, h('button', { type: 'submit' }, 'New program'), h('span', { class: 'grow' }), picker, button('Upload .prg', () => picker.click())),
+      SITE && h('p', { class: 'small' }, 'Programs are saved to your account. The administrator can read them but not change them.')),
+    h('section', { class: 'card edit' }, h('div', { class: 'head' }, title, h('span', { class: 'grow' }), tabs.el, originalBtn, fileBtn, checkBtn, saveBtn), box, diffBox, posBox));
   tabs.set('code');
   return { el, show: () => { listPc().catch(problem); if (!open) void openPc('MAIN'); draw(); } };
 }

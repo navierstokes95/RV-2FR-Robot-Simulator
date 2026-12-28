@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>RV-2FR simulator</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 14h10M8 14V9L4 5l4-3 3 2' fill='none' stroke='%23257de0' stroke-width='2'/></svg>">
+  <style>
+    #signin { --page: #f1f3f4; --surface: #fff; --ink: #191919; --ink2: #5c6166; --line: #d5d9dc; --bad: #b02122; position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--page); color: var(--ink); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    @media (prefers-color-scheme: dark) { #signin { --page: #0f1113; --surface: #191919; --ink: #efefef; --ink2: #a4a8ac; --line: #3a3f44; --bad: #f08a8a; } }
+    #signin main { box-sizing: border-box; display: block; flex: none; width: 100%; max-width: 480px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+    #signin h1 { margin: 0 0 8px; font-size: 20px; } #signin p { margin: 0 0 16px; } #signin p:last-child { margin: 0; color: var(--ink2); font-size: 13px; } #signin .bad { color: var(--bad); font-weight: 600; overflow-wrap: anywhere; }
+    #go { display: block; margin: 0 0 16px; padding: 9px 18px; border: 0; border-radius: 6px; background: #1b64be; color: #fff; font: inherit; font-weight: 600; cursor: pointer; } #go:hover { background: #1757ac; } #go:disabled { opacity: .5; } #go[hidden] { display: none; } #go:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  </style>
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+  <div id="signin"><main>
+    <h1>RV-2FR station</h1>
+    <p id="text" role="status">Loading…</p>
+    <button id="go" type="button" hidden>Sign in with Google</button>
+    <p>Only approved email addresses can get in. You are signed out when you close the browser.</p>
+  </main></div>
+</body>
+</html>

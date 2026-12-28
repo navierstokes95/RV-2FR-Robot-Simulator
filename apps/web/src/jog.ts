@@ -1,6 +1,7 @@
 import type { JogMode } from '../../../packages/link/limits.ts';
 import { call, now, on } from './api.ts';
 import { bit } from './io.ts';
+import { SITE, WORDS } from './place.ts';
 import { operateCard } from './operate.ts';
 import { act, ask, button, card, choice, h, problem, put, toast } from './ui.ts';
 import { view3d } from './view3d.ts';
@@ -72,8 +73,8 @@ export function jogScreen(): { el: HTMLElement; show: () => void } {
     if (prog.value) await positions();
   };
   const teach = button('Save current position', async () => {
-    if (!pos.value || !(await ask('Teach position', `${fresh.includes(pos.value) ? `Save the current position as ${pos.value}` : `Replace ${pos.value} with the current position`} in the PC copy of ${prog.value} (tool ${now.status?.tool ?? '?'})?`, 'Save'))) return;
-    try { const r = await call<string>('teach', { program: prog.value, position: pos.value }); put(taught, `${pos.value}=${r}`); toast(`${pos.value} saved on the PC. Send ${prog.value} to the controller to use it.`); await positions(); } catch (e) { problem(e); }
+    if (!pos.value || !(await ask('Teach position', `${fresh.includes(pos.value) ? `Save the current position as ${pos.value}` : `Replace ${pos.value} with the current position`} in the ${WORDS.copy} of ${prog.value} (tool ${now.status?.tool ?? '?'})?`, 'Save'))) return;
+    try { const r = await call<string>('teach', { program: prog.value, position: pos.value }); put(taught, `${pos.value}=${r}`); toast(`${pos.value} ${WORDS.saved}. Send ${prog.value} to the controller to use it.`); await positions(); } catch (e) { problem(e); }
   });
 
   const update = (): void => {
@@ -103,7 +104,7 @@ export function jogScreen(): { el: HTMLElement; show: () => void } {
   put(minZ, `${now.state?.limits.minZ ?? '–'} mm`);
   update();
   const el = h('div', { class: 'screen split' }, slot, h('div', { class: 'side' },
-    card('Jog', h('div', { class: 'row' }, modes.el, steps.el), why, h('table', { class: 'jogtable' }, h('tbody', null, cells.map((c) => c.row))), h('p', { class: 'small' }, 'Lowest tool height: ', minZ, '. Change it under Connection.')),
+    card('Jog', h('div', { class: 'row' }, modes.el, steps.el), why, h('table', { class: 'jogtable' }, h('tbody', null, cells.map((c) => c.row))), h('p', { class: 'small' }, 'Lowest tool height: ', minZ, SITE ? '.' : '. Change it under Connection.')),
     operateCard(false),
     card('Tool and gripper', h('div', { class: 'row' }, tool), h('div', { class: 'row' }, button('Open hand', () => act('hand', { open: true }, 'Open the hand? A held part will fall.')), button('Close hand', () => act('hand', { open: false }, 'Close the hand?')), hand)),
     card('Teach position', h('div', { class: 'row' }, prog, pos), h('div', { class: 'row' }, teach), taught)));

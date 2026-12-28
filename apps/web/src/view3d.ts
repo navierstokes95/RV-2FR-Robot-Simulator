@@ -4,7 +4,8 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { D2R } from '../../../packages/core/kinematics.ts';
 import type { SnapPart } from '../../../packages/station/station.ts';
 import { isReal, now, on } from './api.ts';
-import { h } from './ui.ts';
+import { SITE } from './place.ts';
+import { h, problem } from './ui.ts';
 
 const COLOURS: Record<string, number> = { red: 0xc8322b, silver: 0xc4c9ce, black: 0x24272b, blue: 0x2f6fc4, steel: 0x9aa3ab };
 const mat = (c: number, o: T.MeshStandardMaterialParameters = {}): T.MeshStandardMaterial => new T.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...o });
@@ -100,7 +101,10 @@ export class View3D {
       const g = new T.Group();
       if (i) { const p = at[i - 1]!; g.position.set(p[0]!, p[1]!, p[2]!); this.joints.push(g); }
       parent.add(g); parent = g;
-      loader.load(`/robot/${f}.STL`, (geo) => { const m = new T.Mesh(geo, i === 6 ? DARK : white); m.scale.setScalar(1000); m.castShadow = m.receiveShadow = true; g.add(m); });
+      const show = (geo: T.BufferGeometry): void => { const m = new T.Mesh(geo, i === 6 ? DARK : white); m.scale.setScalar(1000); m.castShadow = m.receiveShadow = true; g.add(m); };
+      // The website has compressed copies, to keep the download small.
+      if (SITE) void fetch(`/robot/${f}.stlz`).then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((b) => show(loader.parse(b)), () => problem(new Error('The robot model could not be loaded. Reload the page.')));
+      else loader.load(`/robot/${f}.STL`, show);
     });
     // Festo gripper with its three grip points at X 0, 40 and -40 (IcM manual 4.3).
     parent.add(rod(0, 0, 0, 12, 24, DARK), box(0, 0, 36, 112, 44, 48, ALU));

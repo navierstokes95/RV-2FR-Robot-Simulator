@@ -1,5 +1,12 @@
 node_modules/
 apps/web/dist/
 data/
+apps/site/dist/
+.env
+.env.*
+!.env.example
+.firebase/
+.firebaserc
+*-debug.log
 # Festo originals: not ours to publish
 programs/festo-original/
